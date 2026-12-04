@@ -8,7 +8,16 @@ const Portal = (() => {
     Card: 'Fictional card ending in 4242',
     UPI: 'Fictional UPI handle signalproof@example'
   };
-  const checkoutExamples = ['SP-1045', 'SP-1047'];
+  const checkoutExamples = [
+    { id:'SP-1045', camera:'CAM-04', amount:500 },
+    { id:'SP-1047', camera:'CAM-04', amount:750 },
+    { id:'SP-1050', camera:'CAM-01', amount:500 },
+    { id:'SP-1051', camera:'CAM-03', amount:750 },
+    { id:'SP-1052', camera:'CAM-04', amount:500 },
+    { id:'SP-1053', camera:'CAM-01', amount:1000 },
+    { id:'SP-1054', camera:'CAM-03', amount:500 }
+  ];
+  const checkoutVersion = 2;
   const reasons = [
     'Wrong vehicle or plate', 'Two vehicles in the same frame', 'Plate is partly visible',
     'Emergency vehicle or yielding', 'Traffic signal or camera fault', 'Vehicle reported stolen',
@@ -53,12 +62,12 @@ const Portal = (() => {
       { id: 'SP-1082', plate: 'SP 09 KP 4182', readPlate: 'SP 09 KP 4182', camera: 'CAM-04', incident: now - day,
         due: now + day, confidence: 93, flags: [], status: 'Upheld',
         decision: { action: 'Upheld', reason: 'The vehicle and red signal were confirmed in the capture.', actor: 'A. Rao', time: now - 2 * hour } },
-      ...checkoutExamples.map((id, index) => ({
-        id, plate: 'SP 04 JL 7291', readPlate: 'SP 04 JL 7291', mobile: '9000001042',
-        camera: 'CAM-04', incident: now - (3 + index) * day, due: now + day, confidence: 94,
-        amount: 500 + index * 250, flags: [], status: 'Upheld',
+      ...checkoutExamples.map((example, index) => ({
+        ...example, plate: 'SP 04 JL 7291', readPlate: 'SP 04 JL 7291', mobile: '9000001042',
+        incident: now - (3 + index) * day, due: now + day, confidence: 94,
+        flags: [], status: 'Upheld',
         decision: { action: 'Upheld', reason: 'The reviewer confirmed the vehicle and the red signal in the capture.',
-          actor: staff[officers[index]], time: now - (index + 1) * hour }
+          actor: staff[officers[index % officers.length]], time: now - (index + 1) * hour }
       }))
     ].map((record, i) => ({
       revision: 1, owner: ({'SP-1058':'OFF-03','SP-1067':'OFF-01','SP-1073':'OFF-02','SP-1082':'OFF-03'})[record.id] ||
@@ -74,7 +83,7 @@ const Portal = (() => {
       if (record.faultId) log(record, 'Held under maintenance ticket MT-001', 'Supervisor', now - 2 * hour);
       if (record.decision) log(record, 'Challan upheld', record.decision.actor, record.decision.time);
     }
-    return { records, locations, unavailable: [], websiteFeedback: [], checkoutExamplesAdded: true, faults: [{
+    return { records, locations, unavailable: [], websiteFeedback: [], checkoutExamplesAdded: true, checkoutVersion, faults: [{
       id: 'MT-001', camera: 'CAM-02', type: 'Signal malfunction', detail: 'Signal state and camera time disagree.',
       start: now - 4 * hour, stage: 'Reported', history: [{ label: 'Fault reported', actor: 'Camera monitoring', time: now - 2 * hour }]
     }] };
@@ -86,12 +95,15 @@ const Portal = (() => {
       const raw = localStorage.getItem(key);
       if (raw) {
         const data = JSON.parse(raw);
-        if (Array.isArray(data.websiteFeedback) && data.checkoutExamplesAdded) return data;
+        if (Array.isArray(data.websiteFeedback) && data.checkoutVersion >= checkoutVersion) return data;
         data.websiteFeedback ??= [];
+        const checkoutIds = new Set(['SP-1049', ...checkoutExamples.map(example => example.id)]);
+        const existingIds = new Set(data.records.map(row => row.id));
         const additions = seed(Date.now()).records.filter(row =>
-          ['SP-1049', ...checkoutExamples].includes(row.id) && !data.records.some(existing => existing.id === row.id));
+          checkoutIds.has(row.id) && !existingIds.has(row.id));
         data.records.push(...additions);
         data.checkoutExamplesAdded = true;
+        data.checkoutVersion = checkoutVersion;
         save(data);
         return data;
       }
@@ -220,6 +232,7 @@ const Portal = (() => {
         row.dispute.files = [...row.dispute.files, ...files];
         row.request = { ...row.request, responded: now, response: input.note.trim(), responseFiles: files.map(file => file.id) };
         log(row, 'Requested evidence received', 'Driver', now);
+        row.history[0].reason = input.note.trim() || files.length + ' attachment(s) received.';
       } else {
         row.dispute = { reason: input.reason, note: input.note.trim(), authority: input.authority,
           reference: input.reference?.trim(), files, time: now, receipt: row.id + '-R1' };
@@ -245,8 +258,12 @@ const Portal = (() => {
         if (!supervisor || closed(row) || !officers.includes(fields.owner) || data.unavailable.includes(fields.owner)) {
           throw Error('Select an available officer for this open case.');
         }
+        if (fields.owner === row.owner) throw Error('Select a different reviewer for reassignment.');
+        requireReason();
+        const previous = staff[row.owner];
         row.owner = fields.owner;
-        log(row, 'Assigned to ' + staff[fields.owner], who);
+        log(row, 'Reassigned from ' + previous + ' to ' + staff[fields.owner], who, now);
+        row.history[0].reason = reason;
         return;
       }
       if (action === 'reopen') {
@@ -295,7 +312,9 @@ const Portal = (() => {
         row.request = { detail: reason, deadline, time: now };
         row.status = 'Evidence requested';
         row.due = Math.max(row.due, deadline + hour);
-        log(row, 'Additional evidence requested', who);
+        log(row, 'Additional evidence requested', who, now);
+        row.history[0].reason = reason;
+        row.history[0].deadline = deadline;
         return;
       }
       if (!['hold','approve','dismiss'].includes(action)) throw Error('Select a valid review action.');

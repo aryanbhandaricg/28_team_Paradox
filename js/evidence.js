@@ -253,16 +253,16 @@ const Evidence = (() => {
   }
 
   async function review(row, records) {
-    const otherHashes = new Map();
+    const matchesByHash = new Map();
     for (const other of records) {
-      if (other.id === row.id) continue;
-      for (const file of other.dispute?.files || []) {
-        if (file.hash) otherHashes.set(file.hash, other.id);
+      for (const [index,file] of (other.dispute?.files || []).entries()) {
+        if (!file.hash) continue;
+        if (!matchesByHash.has(file.hash)) matchesByHash.set(file.hash,[]);
+        matchesByHash.get(file.hash).push({challan:other.id,index,name:file.name});
       }
     }
     const reports = [];
-    const seen = new Set();
-    for (const file of row.dispute?.files || []) {
+    for (const [index,file] of (row.dispute?.files || []).entries()) {
       let match = file;
       let originalAvailable = Boolean(file.url);
       if (file.id) {
@@ -270,7 +270,7 @@ const Evidence = (() => {
           const original = await get(file.id);
           if (original) {
             originalAvailable = true;
-            if (!Array.isArray(file.tools)) {
+            if (!Array.isArray(file.tools) || !file.hash) {
               const bytes = await original.arrayBuffer();
               const parsed = metadataFrom(bytes,file.type);
               match = { ...file, captured:parsed.captured ?? file.captured,
@@ -285,7 +285,8 @@ const Evidence = (() => {
       if (Number.isFinite(match.captured)) {
         const difference = Math.abs(match.captured - row.incident);
         if (difference > 10 * Portal.minute) concerns.push((match.source || 'Recorded time') +
-          ' differs from the incident by about ' + Math.round(difference/Portal.minute) + ' minutes. Check the device clock and original.');
+          ' is about ' + Math.round(difference/Portal.minute) + ' minutes ' + (match.captured < row.incident ? 'before' : 'after') +
+          ' the camera incident. The review threshold is 10 minutes. Check the device clock and original.');
         else findings.push((match.source || 'Recorded time') + ' is within 10 minutes of the incident.');
         if (!/^EXIF capture time$/.test(match.source || '')) limits.push('An exact capture time with a known time zone is unavailable.');
       } else limits.push('Capture time is unavailable in the metadata.');
@@ -298,10 +299,12 @@ const Evidence = (() => {
           } else findings.push('Reported software tag: ' + tool + '.');
         }
       } else findings.push('No readable software tag was found.');
-      if (match.hash && seen.has(match.hash)) concerns.push('Identical bytes match another attachment in this dispute.');
-      if (match.hash && otherHashes.has(match.hash)) concerns.push('Identical bytes were also submitted under ' + otherHashes.get(match.hash) + '.');
-      if (match.hash) seen.add(match.hash);
-      else limits.push('A file fingerprint is unavailable for comparison.');
+      if (match.hash) {
+        const others = (matchesByHash.get(match.hash) || []).filter(item=>item.challan !== row.id || item.index !== index);
+        if (others.length) concerns.push('The SHA-256 fingerprint matches identical file bytes in ' +
+          others.map(item=>item.challan + ', attachment ' + (item.index + 1) + ' (“' + item.name + '”)').join(' and ') + '.');
+        else findings.push('No identical file fingerprint found in the local case register.');
+      } else limits.push('A file fingerprint is unavailable for comparison.');
       reports.push({ name:file.name, concerns, limits, findings });
     }
     const status = reports.some(file => file.concerns.length) ? 'Indicators found'

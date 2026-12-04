@@ -11,7 +11,6 @@ const note=(form,text)=>{const el=form?.querySelector('[data-message]'); if(el) 
 
 function menu(route,session) {
   document.body.classList.toggle('gate-mode',!session);
-  const staffPage=restricted.includes(route);
   const items=[['home','home','Home']];
   if(session?.role==='driver') items.push(['check','search','Check Challan'],['payments','wallet','Payments'],['track','track','Track Dispute']);
   items.push(['help','help','Help & Feedback']);
@@ -21,7 +20,10 @@ function menu(route,session) {
       ['queue','staff','Review Queue'],...(session.role==='supervisor'?[['supervisor','clock','Deadline Watch']]:[]),
       ['cameras','camera','Camera Operations']
     ],route==='review'?'queue':route):'');
-  document.querySelector('#breadcrumb').textContent=staffPage?(session?.role==='supervisor'?'Supervisor workspace':'Officer workspace'):'Public services';
+  const area = isStaff(session) ? (session.role==='supervisor'?'Supervisor workspace':'Officer workspace') : 'Public services';
+  const pageName = {home:'Home', check:'Check Challan', payments:'Payments', pay:'Checkout', case:'Challan details', track:'Track Dispute', help:'Help & Feedback', queue:'Review Queue', review:'Case review', supervisor:'Deadline Watch', cameras:'Camera Operations'}[route];
+  document.querySelector('#breadcrumb').textContent = pageName ? area+' / '+pageName : area;
+  document.title = (pageName && session ? pageName+' | ' : '')+'SignalProof';
   document.querySelector('#account').innerHTML=session ? `<span>${esc(session.name)}</span><button type="button" class="text-button" data-action="signout">Sign out</button>`
     : '<a href="driver-login.html">Driver sign-in</a>';
 }
@@ -31,7 +33,7 @@ function links(items,route) {
 }
 
 function routeTo() {
-  const [requested,id]=(location.hash.slice(1)||'home').split('/');
+  const [requested,id,section]=(location.hash.slice(1)||'home').split('/');
   const account=current();
   if(!account&&requested==='check'&&/^SP-\d{4,}$/.test(id)) {
     sessionStorage.setItem('sp.shared',id);
@@ -45,13 +47,23 @@ function routeTo() {
   }
   state.route=route;
   state.caseId=id;
+  if(route==='case' && id) {
+    state.driver=id;
+    state.tracked=section==='track'||section==='reply';
+  }
+  setMenuOpen(false);
   state.shared=sessionStorage.getItem('sp.shared');
   if(account&&route==='check') {
     sessionStorage.removeItem('sp.shared');
     state.shared='';
   }
   render();
-  if (changed || route==='review') document.documentElement.scrollTop=0;
+  if (changed || route==='review' || id) document.documentElement.scrollTop=0;
+  if(route==='case' && id) {
+    const targets={reply:'appeal-panel',decision:'case-decision',timeline:'case-timeline'};
+    const target=document.getElementById(targets[section]);
+    if(target) {target.focus({preventScroll:true});target.scrollIntoView({block:'start'});}
+  }
 }
 
 function render() {
@@ -138,11 +150,11 @@ function refreshReadiness(form) {
 }
 
 function shareView(row) {
-  const base=location.protocol==='file:'?'https://signalproof-review.soleoak4.chatgpt.site/':location.href.split('#')[0];
+  const base=location.href.split('#')[0].split('?')[0];
   const shareLink=base+'#check/'+row.id;
   showDialog('Share challan reference',`<p>Share <strong>${row.id}</strong> as a lookup link. The recipient still needs the matching details to sign in and view the case.</p>
     <label for="share-link">Challan link</label><input id="share-link" value="${esc(shareLink)}" readonly>
-    <p class="small muted">The link contains no vehicle number or evidence.</p><p class="message" id="share-message" role="status"></p>
+    <p class="small muted">The link contains no vehicle number or evidence.${location.protocol==='file:'?' This local link opens on this computer. Share the reference alone to use another copy.':''}</p><p class="message" id="share-message" role="status"></p>
     <button type="button" class="button primary" data-action="copy-share">Copy link</button>`);
 }
 
@@ -236,13 +248,7 @@ async function submit(event) {
       return;
     }
     if(purpose==='payment') {
-      const button=form.querySelector('[type=submit]');
-      button.disabled=true;
-      try {
-        const receipt=await Portal.payChallan(id,account,fields.method,fields.outcome);
-        render();
-        paymentReceiptView(receipt);
-      } finally { button.disabled=false; }
+      await confirmPayment(form,account,fields);
       return;
     }
     if(purpose==='appeal') {
@@ -403,6 +409,7 @@ async function click(button) {
   if(action==='receipt') receiptView(row);
   if(action==='notice') { await Portal.notify(id); render(); }
   if(action==='feedback') { await Portal.feedback(id,value); render(); }
+  if(action==='zoom'&&isStaff(current())&&row.photo) { staffCameraZoom(row); return; }
   if(action==='zoom'&&row.photo) showDialog('Camera capture · '+id,`<img class="full-photo" src="../assets/${esc(row.photo)}" alt="Illustrative traffic camera frame"><p>${date(row.incident)}</p>`);
   if(action==='plate'&&row.photo) showDialog('Plate area · '+id,`<div class="zoom-crop">${plateCrop(row)}</div><p>Camera reading · <strong>${esc(row.readPlate)}</strong></p>`);
   if(action==='compare') {
@@ -430,6 +437,18 @@ function updateTimers() {
   }
 }
 
+function setMenuOpen(open) {
+  document.querySelector('#nav-toggle').setAttribute('aria-expanded',String(open));
+  nav.classList.toggle('expanded',open);
+}
+document.querySelector('#nav-toggle').addEventListener('click',event=>setMenuOpen(event.currentTarget.getAttribute('aria-expanded')!=='true'));
+nav.addEventListener('click',()=>setMenuOpen(false));
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape' && nav.classList.contains('expanded')) {
+    setMenuOpen(false);
+    document.querySelector('#nav-toggle').focus();
+  }
+});
 document.addEventListener('click',event=>{
   const button=event.target.closest('[data-action]');
   if(button) click(button).catch(error=>showDialog('Check this action','<p>'+esc(error.message)+'</p>'));
@@ -459,7 +478,7 @@ content.addEventListener('change',event=>{
   if(event.target.name==='evidence') attach(event.target.form,Array.from(event.target.files)).catch(error=>note(event.target.form,error.message));
   if(event.target.form?.dataset.form==='payment') {
     note(event.target.form,'');
-    if(event.target.name==='method') content.querySelector('[data-payment-method]').textContent=event.target.value;
+    if(event.target.name==='method') updatePaymentDetails(event.target.form);
   }
 });
 window.addEventListener('offline',()=>note(content.querySelector('[data-form=appeal]'),'You’re offline. Reconnect when you’re ready to submit.'));

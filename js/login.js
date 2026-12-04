@@ -31,7 +31,7 @@ function render() {
     <button type="button" data-login="mobile" aria-pressed="${mode==='mobile'}">Registered mobile</button>`:'';
   form.innerHTML=options()+'<button class="button primary login-submit" type="submit">Sign in</button>';
   alert.textContent='';
-  const account=role==='officer'?'OFF-01':role==='supervisor'?'SUP-01':null;
+  const account=role==='officer'?'OFF-01':'SUP-01';
   const code=role==='officer'?'3142':'7061';
   const details=driver?(mode==='mobile'?'Mobile <b>9000001042</b> · Code <b>104206</b><br>Verification is simulated in this browser.':'Vehicle <b>SP 04 JL 7291</b> · Challan <b>SP-1042</b>'):
     `Staff ID <b>${account}</b> · Code <b>${code}</b>`+(role==='officer'?' <br>OFF-02 and OFF-03 use the same code.':'');
@@ -57,7 +57,7 @@ document.addEventListener('click',event=>{
       form.elements.plate.value='SP 04 JL 7291';
       form.elements.challan.value='SP-1042';
     } else {
-      form.elements.account.value=driver?'9000001042':role==='officer'?'OFF-01':'SUP-01';
+      form.elements.account.value=driver ? '9000001042' : (role==='officer'?'OFF-01':'SUP-01');
       form.elements.code.value=driver?'104206':role==='officer'?'3142':'7061';
     }
     form.querySelector('button[type=submit]').focus();

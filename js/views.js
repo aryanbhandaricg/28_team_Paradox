@@ -65,8 +65,55 @@ function caseHeader(row,data,label='Challan details',action='') {
 }
 
 function decisionView(row) {
-  return row.decision ? `<section class="notice ${row.status==='Dismissed'?'good':'info'}">
+  return row.decision ? `<section id="case-decision" tabindex="-1" class="notice ${row.status==='Dismissed'?'good':'info'}">
     <h3>Challan ${row.status.toLowerCase()}</h3><p>${lines(row.decision.reason)}</p><p class="small muted">${esc(row.decision.actor)} · ${date(row.decision.time)}</p></section>` : '';
+}
+
+/* Older records keep some milestones as fields and others in history. Match
+   their event times so a historic payment or decision appears exactly once. */
+function caseTimelineEvents(row) {
+  const events=(row.history||[]).filter(item=>Number.isFinite(item.time)).map(item=>{
+    const [label,...parts]=item.label.split(' · ');
+    return {label,detail:item.reason||parts.join(' · '),deadline:item.deadline,actor:item.actor,time:item.time};
+  });
+  function include(match,time,label,detail,actor,deadline) {
+    if (!Number.isFinite(time)) return;
+    const logged=events.filter(item=>match.test(item.label)&&Math.abs(item.time-time)<1000)
+      .sort((a,b)=>Math.abs(a.time-time)-Math.abs(b.time-time))[0];
+    if (logged) {
+      if (detail) logged.detail=detail;
+      if (deadline) logged.deadline=deadline;
+    } else events.push({label,detail,actor,time,deadline});
+  }
+  include(/^(Camera flag registered|Capture queued for verification)/,row.incident,'Camera flag registered','','Camera intake');
+  include(/^Notice recorded/,row.notified,'Notice recorded','','Notice register');
+  if (row.dispute) include(/^Dispute received/,row.dispute.time,'Dispute received',
+    [row.dispute.receipt,row.dispute.reason].filter(Boolean).join(' · '),'Driver');
+  if (row.request) {
+    include(/^Additional evidence requested/,row.request.time,'Additional evidence requested',row.request.detail,'Review officer',row.request.deadline);
+    include(/^Requested evidence received/,row.request.responded,'Requested evidence received',row.request.response,'Driver');
+  }
+  for (const outcome of [row.previousDecision,row.decision].filter(Boolean)) {
+    include(/^Challan (upheld|dismissed)$/i,outcome.time,'Challan '+outcome.action.toLowerCase(),outcome.reason,outcome.actor);
+  }
+  if (row.escalated) include(/^Supervisor review requested/,row.escalated.time,'Supervisor review requested',row.escalated.reason,'Driver');
+  const payment=row.paymentReceipt;
+  include(/^(Simulated payment recorded|Payment recorded)/,payment?.time||row.paidAt,'Payment recorded',
+    payment?[payment.reference,payment.method,rupees.format(payment.amount)].join(' · '):rupees.format(Portal.amount(row)),'Payment desk');
+  return events.sort((a,b)=>a.time-b.time);
+}
+
+function caseTimeline(row,staff=false) {
+  const events=caseTimelineEvents(row).filter(item=>staff||!/^(Assigned to|Reassigned from)/.test(item.label));
+  const publicNames={'Camera flag registered':'Camera capture recorded','Capture queued for verification':'Camera capture recorded',
+    'Notice recorded':'Challan notice recorded','Dispute received':'Dispute receipt issued','Additional evidence requested':'Officer requested evidence',
+    'Requested evidence received':'Evidence reply received','Simulated payment recorded':'Payment recorded'};
+  return `<ol class="case-timeline" aria-label="${staff?'Staff case audit':'Case timeline'}, oldest first">${events.map(item=>{
+    const title=staff?item.label:(publicNames[item.label]||item.label);
+    const detail=item.deadline?[item.detail,'Response due '+date(item.deadline)].filter(Boolean).join(' · '):item.detail;
+    return `<li><div><strong>${esc(title)}</strong><time datetime="${new Date(item.time).toISOString()}">${date(item.time)}</time></div>
+      ${staff?`<span class="timeline-actor">${esc(item.actor||'Actor unavailable')}</span>`:''}${detail?`<p>${lines(detail)}</p>`:''}</li>`;
+  }).join('')}</ol>`;
 }
 
 function fileList(files) {
@@ -99,26 +146,24 @@ function appealView(row,mode) {
 }
 
 function driverCase(row,data,tracked) {
-  const fault=Portal.activeFault(data,row.camera)||data.faults.find(item=>item.id===row.faultId&&row.clearedFault!==item.id);
+  const fault=data.faults.find(item=>item.id===row.faultId)||Portal.missedTime(row,data);
   const request=row.request;
-  let next='Traffic officer · review pending';
-  if (request && !request.responded) next=Date.now()<request.deadline?'You · provide requested evidence':'Traffic officer · evidence deadline passed';
-  if (row.identity==='Pending authorization check') next='Traffic officer · verify who submitted the dispute';
-  if (row.late?.review==='Pending') next='Traffic officer · check late submission';
-  if (Portal.closed(row)) next=row.escalated?'Supervisor · second review requested':'Decision recorded';
+  const next=driverNextAction(row,data);
   const actionLabel = request&&!request.responded&&!Portal.closed(row) ? 'Respond to evidence request'
     : !row.dispute&&row.status!=='Dismissed' ? 'Start dispute' : '';
   const action = paymentTag(row) + `<button class="button outline" type="button" data-action="share" data-id="${row.id}">Share challan</button>` +
     (actionLabel ? `<button class="button primary" type="button" data-action="appeal-jump">${actionLabel}</button>` : '');
   return `<a class="back" href="#${tracked?'track':'check'}">Back to ${tracked?'dispute tracking':'challan lookup'}</a>
-    ${caseHeader(row,data,'Challan details',action)}${tracked && row.dispute ? trackerSummary(row) : ''}<div class="layout-two case-layout"><div class="stack">${cameraView(row,data)}
+    ${caseHeader(row,data,'Challan details',action)}${tracked && row.dispute ? trackerSummary(row,data) : ''}<div class="layout-two case-layout"><div class="stack">${cameraView(row,data)}
     ${casePayment(row,data)}
     <section class="panel inset"><h2>Notice information</h2><p class="muted">Last notification record · ${date(row.notified)}</p>
     ${row.mobile?`<p>Registered mobile ending in ${esc(row.mobile.slice(-4))}</p>`:''}
     ${row.noticeIssue?`<p class="notice warning">${esc(row.noticeIssue)}</p>`:`<button class="text-button" type="button" data-action="notice" data-id="${row.id}">I missed this notice</button>`}</section></div>
-    <div class="stack"><section class="panel inset"><h2>Case progress</h2><p class="next-step">${next}</p>
-    ${fault?'<p class="notice warning">This case is on hold for camera or signal verification.</p>':''}
-    ${decisionView(row)}${history(row.history.filter(item=>!item.label.startsWith('Assigned to')).slice(0,8))}</section>
+    <div class="stack"><section class="panel inset"><h2>Case progress</h2><p class="next-step"><strong>${esc(next.title)}</strong> · ${esc(next.detail)}</p>
+    ${fault&&row.clearedFault!==fault.id&&!Portal.closed(row)?'<p class="notice warning">This capture needs verification under maintenance ticket '+esc(fault.id)+'.</p>':''}
+    ${decisionView(row)}</section>
+    <section id="case-timeline" tabindex="-1" class="panel inset case-history"><h2>Case timeline</h2>
+    <p class="small muted">From the first capture to the latest update.</p>${caseTimeline(row)}</section>
     ${row.dispute?`<section class="panel inset"><div class="section-row"><h2>Dispute submitted</h2><button class="button outline" type="button" data-action="receipt" data-id="${row.id}">Print receipt</button></div>
     <p class="muted">${esc(row.dispute.receipt)} · ${date(row.dispute.time)}</p><p><strong>${esc(row.dispute.reason)}</strong></p><p>${lines(row.dispute.note)}</p>
     ${row.late?`<p class="notice warning">Late review ${esc(row.late.review.toLowerCase())} ${row.late.decision?'· '+esc(row.late.decision):''}</p>`:''}</section>`:''}

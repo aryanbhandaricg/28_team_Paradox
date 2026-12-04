@@ -414,6 +414,7 @@ button,a,input,textarea,select {touch-action:manipulation}
 .payment-banner h2 {font-size:clamp(2.5rem,5vw,3.75rem);margin:.1rem 0 .3rem}
 .payment-banner>p {color:#deebee;max-width:38ch}
 .payment-register>h2 {margin-bottom:.25rem}
+.payment-register + .payment-register {margin-top:16px}
 .payment-row {display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;padding:.75rem 0;border-bottom:1px solid var(--border)}
 .payment-row:last-child {border-bottom:0}
 .payment-row div>p {margin:.15rem 0}

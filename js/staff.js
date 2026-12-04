@@ -46,42 +46,108 @@ function queueView(data,state,supervisor) {
       <p class="small muted">Select an officer to change their availability. Their open cases appear above when they’re unavailable.</p></section>`:''}`;
 }
 
+function selectedProof(file, row) {
+  const hint = Evidence.hint(file, row.incident);
+  return `<article class="proof selected-proof">
+    <div class="section-row"><strong>${esc(file.name)}</strong>${tag(hint.title,hint.style)}</div>
+    ${file.url ? `<img src="../${esc(file.url)}" alt="Driver attachment for ${esc(row.id)}">`
+      : `<div class="preview" data-preview="${esc(file.id)}" data-type="${esc(file.type)}">Opening attachment…</div>`}
+    ${file.type?.startsWith('image/') ? '<button class="text-button" type="button" data-staff-zoom>Enlarge attachment</button>' : ''}
+    <dl class="proof-times"><div><dt>Recorded time</dt><dd>${date(file.captured)}</dd></div>
+      <div><dt>Time source</dt><dd>${esc(file.source || 'No capture date available')}</dd></div>
+      ${file.modified ? `<div><dt>File last modified</dt><dd>${date(file.modified)}</dd></div>` : ''}</dl>
+    ${!Number.isFinite(file.captured) && file.modified < row.incident - 10 * Portal.minute
+      ? '<p class="small">The file modification date precedes the incident. Check the original capture date.</p>' : ''}
+    </article>`;
+}
+
 function proofView(row) {
   const files=row.dispute?.files||[];
   return `<section class="panel inset comparison"><div class="panel-heading">${tile('doc',true)}<div><h2>Driver’s evidence</h2>
-    <p>Compare lighting, weather, vehicles and surroundings.</p></div></div>
+    <p>${esc(row.id)} · ${files.length} attachment${files.length === 1 ? '' : 's'}</p></div></div>
+    ${files.length ? `<label for="staff-attachment">Choose attachment</label>
+    <select id="staff-attachment" data-case="${row.id}" data-revision="${row.revision}">
+      ${files.map((file,index)=>opt(String(index), (index + 1) + ' · ' + file.name)).join('')}</select>
+    <div id="selected-proof" aria-live="polite">${selectedProof(files[0],row)}</div>` : ''}
+    <div class="driver-statement"><h3>Driver statement</h3>
     ${row.dispute?`<p><strong>${esc(row.dispute.reason)}</strong></p><p>${lines(row.dispute.note)}</p>`:'<p class="muted">The driver has not filed a dispute.</p>'}
     ${row.dispute?.reference?`<p>Supporting reference · ${esc(row.dispute.reference)}</p>`:''}
     ${row.request?.responded?`<p><strong>Response to evidence request</strong> · ${lines(row.request.response)}</p>`:''}
-    ${files.map(file=>{
-      const hint=Evidence.hint(file,row.incident);
-      return `<article class="proof"><div class="section-row"><strong>${esc(file.name)}</strong>${tag(hint.title,hint.style)}</div>
-      ${file.url?`<img src="../${esc(file.url)}" alt="Illustrative driver evidence">`:
-        `<div class="preview" data-preview="${esc(file.id)}" data-type="${esc(file.type)}">Opening attachment…</div>`}
-      <p class="small">${esc(file.source||'Capture timestamp')} · ${date(file.captured)}</p>
-      ${file.modified?`<p class="small muted">File modified · ${date(file.modified)}</p>`:''}
-      ${!Number.isFinite(file.captured)&&file.modified<row.incident-10*Portal.minute?`<p>${tag('File date is earlier than the incident','warning')}</p>`:''}</article>`;
-    }).join('')}
-    ${files.length?'<p class="small muted">Timestamps are review clues. Check the original scene before deciding.</p>':row.dispute?'<p class="muted">Written explanation only.</p>':''}</section>`;
+    ${!files.length&&row.dispute?'<p class="muted">Written explanation only.</p>':''}</div></section>`;
 }
+
+function openEvidenceZoom(title, source, caption) {
+  showDialog(title,`<div class="zoom-controls" aria-label="Image zoom">
+      ${[100,150,200].map(value=>`<button type="button" class="button outline" data-staff-scale="${value}" aria-pressed="${value === 100}">${value}%</button>`).join('')}
+    </div><div class="evidence-zoom-window" tabindex="0" aria-label="Zoomed image. Scroll to inspect the frame.">
+      <img src="${esc(source)}" alt="${esc(title)}"></div><p class="small muted">${esc(caption)}</p>`);
+}
+
+function staffCameraZoom(row) {
+  openEvidenceZoom('Traffic camera · ' + row.id,'../assets/' + row.photo,date(row.incident));
+}
+
+function showAttachment(select) {
+  const row = Portal.get(Portal.read(),select.dataset.case);
+  const pane = document.querySelector('#selected-proof');
+  if (row.revision !== Number(select.dataset.revision)) {
+    pane.textContent = 'This case changed. Open the latest case to inspect its attachments.';
+    return;
+  }
+  const file = row.dispute?.files[Number(select.value)];
+  if (!file) return;
+  pane.innerHTML = selectedProof(file,row);
+  const pending = pane.querySelector('[data-preview]');
+  if (pending) preview(pending);
+}
+
+document.addEventListener('change',event=>{
+  if (event.target.id === 'staff-attachment') showAttachment(event.target);
+});
+
+document.addEventListener('click',event=>{
+  const zoom = event.target.closest('[data-staff-zoom]');
+  if (zoom) {
+    const pane = zoom.closest('.selected-proof');
+    const img = pane.querySelector('img');
+    if (img?.naturalWidth) openEvidenceZoom(pane.querySelector('strong').textContent,img.src,pane.querySelector('dd').textContent);
+    else announce('The attachment preview is unavailable or still loading.');
+  }
+  const scale = event.target.closest('[data-staff-scale]');
+  if (scale) {
+    const dialog = scale.closest('dialog');
+    dialog.querySelector('.evidence-zoom-window img').style.width = scale.dataset.staffScale + '%';
+    for (const control of dialog.querySelectorAll('[data-staff-scale]')) control.setAttribute('aria-pressed',String(control === scale));
+  }
+  const jump = event.target.closest('[data-inspect-file]');
+  if (jump) {
+    const select = document.querySelector('#staff-attachment');
+    if (!select) return;
+    select.value = jump.dataset.inspectFile;
+    showAttachment(select);
+    select.focus();
+  }
+});
 
 function evidenceAssistant(row,data,session) {
   const canRequest=row.dispute&&!Portal.closed(row)&&(session.role==='supervisor'||
     (session.id===row.owner&&!data.unavailable.includes(session.id)))&&!Portal.hasLiveRequest(row);
   return `<section class="panel inset evidence-assistant"><div class="panel-heading">${tile('shield',true)}<div><h2>Officer evidence assistant</h2>
-    <p>Review locally available software tags, recorded times, and matching file fingerprints.</p></div></div>
+    <p>Local file inspection</p></div></div>
+    <p>Compare file dates, software tags and exact file matches with the case record.</p>
     <div class="actions"><button class="button primary" type="button" data-action="check-evidence" data-id="${row.id}" data-revision="${row.revision}">Check for AI or editing indicators</button>
     ${canRequest?`<button class="button outline" type="button" data-action="request-original" data-id="${row.id}">Request original file</button>`:''}</div>
-    <p class="small muted">These checks provide leads for the officer. They cannot determine whether an attachment was AI-generated.</p>
+    <p class="small muted">Metadata can be changed or removed. It cannot prove AI generation. The reviewing officer makes the decision.</p>
     <div id="evidence-result" role="status" aria-live="polite"></div></section>`;
 }
 
 function evidenceReport(report) {
   const tone=report.status==='Indicators found'?'warning':report.status==='No indicators found'?'good':'neutral';
+  const list=(label,items,style='')=>items.length?`<h5>${label}</h5><ul class="${style}">${items.map(item=>`<li>${esc(item)}</li>`).join('')}</ul>`:'';
   return `<div class="evidence-report"><div class="section-row"><h3>Screening result</h3>${tag(report.status,tone)}</div>
-    ${report.reports.length ? report.reports.map(file=>`<article><h4>${esc(file.name)}</h4><ul>
-      ${file.concerns.map(text=>`<li class="evidence-flag">${esc(text)}</li>`).join('')}
-      ${[...file.limits,...file.findings].map(text=>`<li>${esc(text)}</li>`).join('')}</ul></article>`).join('') :
+    ${report.reports.length ? report.reports.map((file,index)=>`<article><h4>${esc(file.name)}</h4>
+      ${list('Review flags',file.concerns,'evidence-flag')}${list('Missing information',file.limits)}${list('File details',file.findings)}
+      <button class="text-button" type="button" data-inspect-file="${index}">View attachment ${index + 1}</button></article>`).join('') :
       '<p>No driver attachment is available to check.</p>'}</div>`;
 }
 
@@ -119,7 +185,7 @@ function staffCase(row,data,session) {
     ${caseHeader(row,data,'Review challan')}<div class="review-strip"><span data-deadline-tag="${row.id}">${deadlineTag(row)}</span>
     <span>Assigned to <strong>${esc(Portal.staff[row.owner])}</strong></span><span>Review deadline <strong>${date(row.due)}</strong></span>
     ${row.hold?`<span>Follow-up <strong>${date(row.hold.follow)}</strong></span>`:''}</div>
-    ${held?`<p class="notice warning">Issuance blocked under <a href="#cameras">${fault.id}</a>. ${fault.stage==='Resolved'?'A supervisor must verify the capture.':'Repair and testing are pending.'}</p>`:''}
+    ${held?`<p class="notice warning">Issuance blocked under <a href="#cameras/${row.camera}">${fault.id}</a>. ${fault.stage==='Resolved'?'A supervisor must verify the capture.':'Repair and testing are pending.'}</p>`:''}
     ${dupes.length?`<div class="notice info section-row"><span>Possible duplicate capture · ${dupes.map(item=>item.id).join(', ')}</span>
     <button class="text-button" type="button" data-action="compare" data-id="${row.id}">Compare captures</button></div>`:''}
     ${row.escalated?`<p class="notice warning"><strong>Second review requested.</strong> ${lines(row.escalated.reason)}</p>`:''}
@@ -127,24 +193,74 @@ function staffCase(row,data,session) {
     ${row.noticeIssue?`<p class="notice warning">${esc(row.noticeIssue)} · Notice logged ${date(row.notified)}</p>`:''}
     ${row.identity?`<p class="notice info">${esc(row.identity)}</p>`:''}
     ${row.request?`<p class="notice info"><strong>Evidence request</strong> · ${lines(row.request.detail)} · ${row.request.responded?'Received '+date(row.request.responded):'Due '+date(row.request.deadline)}</p>`:''}
-    <div class="layout-two pair">${cameraView(row,data)}${proofView(row)}</div>
-    ${evidenceAssistant(row,data,session)}
+    <header class="staff-section-title"><h2>Evidence comparison</h2><p>Check the vehicle, signal, lighting and surroundings in both sources.</p></header>
+    <div class="evidence-workbench">${cameraView(row,data)}${proofView(row)}${evidenceAssistant(row,data,session)}</div>
     <div class="layout-two pair"><section class="panel inset"><h2>Review and decision</h2>${decisionView(row)}
     ${row.previousDecision?`<p class="notice info">Previous decision · ${row.previousDecision.action} · ${lines(row.previousDecision.reason)} · ${esc(row.previousDecision.actor)} · ${date(row.previousDecision.time)}</p>`:''}
     ${row.hold&&!Portal.closed(row)?`<p class="notice warning">${lines(row.hold.reason)}</p>`:''}${reviewForm(row,data,session,fault)}</section>
-    <section class="panel inset"><h2>Case activity</h2>
+    <section class="panel inset"><h2>Case audit</h2>
     ${supervisor&&!Portal.closed(row)?`<form class="assignment" data-form="assign" data-id="${row.id}" data-revision="${row.revision}">
-    <label for="assignee">Assign an available officer</label><select id="assignee" name="owner">${Portal.officers.filter(id=>!data.unavailable.includes(id)).map(id=>opt(id,Portal.staff[id],row.owner)).join('')}</select>
-    ${message}<button class="button outline">Assign officer</button></form>`:''}${history(row.history)}</section></div>`;
+    <label for="assignee">Reassign to an available officer</label><select id="assignee" name="owner" required><option value="">Choose a reviewer</option>${Portal.officers.filter(id=>id!==row.owner&&!data.unavailable.includes(id)).map(id=>opt(id,Portal.staff[id])).join('')}</select>
+    ${field('assignment-reason','Reason for reassignment','reason','minlength="8" maxlength="400" required')}
+    ${message}<button class="button outline">Assign officer</button></form>`:''}${caseTimeline(row,true)}</section></div>`;
+}
+
+const repairStages = {
+  Reported:['Assign technician','Technician or team name','A supervisor assigns a technician to inspect the location.'],
+  Assigned:['Mark on site','Arrival or inspection note','Record the technician’s arrival and initial inspection.'],
+  'On site':['Record test passed','Test results','Record a successful on-site camera and signal test.'],
+  Tested:['Confirm restoration','Restoration verification','A supervisor must verify the test and confirm restoration before new intake resumes.']
+};
+
+function cameraTicket(fault,session) {
+  const stage=repairStages[fault.stage];
+  return `<article class="health-ticket"><div class="section-row"><h3>${fault.id} · Maintenance ticket</h3>${tag(fault.stage,fault.stage==='Resolved'?'good':'warning')}</div>
+    <p><strong>${esc(fault.type)}</strong> · ${lines(fault.detail)}</p>
+    <dl class="ticket-facts"><div><dt>Fault window begins</dt><dd>${date(fault.start)}</dd></div>
+      <div><dt>Technician</dt><dd>${esc(fault.technician||'Awaiting assignment')}</dd></div>
+      ${fault.restoredAt?`<div><dt>Restored</dt><dd>${date(fault.restoredAt)}</dd></div>`:''}</dl>
+    <ol class="repair-track" aria-label="Maintenance progress">${[...Object.keys(repairStages),'Resolved'].map((step,index,all)=>{
+      const active=all.indexOf(fault.stage);
+      return `<li class="${index<active?'done':index===active?'current':''}"${index===active?' aria-current="step"':''}>${step}</li>`;
+    }).join('')}</ol>
+    ${stage?`<p><strong>Next step</strong> · ${stage[2]}</p>`:''}
+    ${stage&&session.role==='supervisor'?`<form data-form="maintenance" data-id="${fault.id}" data-stage="${fault.stage}">
+      ${field('note-'+fault.id,stage[1],'detail','maxlength="250" required')}${message}<button class="button primary">${stage[0]}</button></form>`:''}
+    <details><summary>Ticket activity</summary>${history(fault.history)}</details></article>`;
+}
+
+function cameraHealthDetail(data,item,session) {
+  const tickets=data.faults.filter(fault=>fault.camera===item.id).slice().reverse();
+  const active=Portal.activeFault(data,item.id);
+  const selection=active||tickets[0];
+  const affected=selection?data.records.filter(row=>row.camera===item.id && (row.faultId===selection.id ||
+    (row.incident>=selection.start && row.incident<=(selection.restoredAt??Infinity)))):[];
+  return `<article class="panel health-detail" aria-label="Selected camera">
+    <div class="health-heading"><img src="../assets/${esc(item.photo)}" alt=""><div>
+      <p class="kicker">${item.id} · Camera location</p><h2>${esc(item.name)}</h2>
+      ${tag(active?'New challan intake blocked':'New capture intake open',active?'warning':'good')}</div></div>
+    <div class="health-body">${selection ? cameraTicket(selection,session) : '<p>No maintenance ticket has been recorded at this location.</p>'}
+    ${selection ? `<section class="affected-cases"><h3>Cases in this fault window</h3>
+       ${affected.length?`<ul>${affected.map(row=>`<li><a href="#review/${row.id}">${row.id}</a><span>${esc(row.plate)}</span>${tag(row.clearedFault===selection.id?'Capture verified':Portal.closed(row)?row.status:'Capture held',row.clearedFault===selection.id?'good':'neutral')}</li>`).join('')}</ul>`:
+       '<p>No recorded cases overlap this fault window.</p>'}
+       ${!active && affected.some(row=>!Portal.closed(row)&&row.clearedFault!==selection.id)?'<p class="small muted">New intake has resumed. Each affected open capture needs supervisor verification before approval.</p>':''}</section>` : ''}
+    ${tickets.filter(fault=>fault.id!==selection?.id).map(fault=>`<details><summary>Earlier ticket · ${fault.id}</summary>${cameraTicket(fault,session)}</details>`).join('')}
+    </div></article>`;
 }
 
 function cameraOps(data,session) {
-  const cameras=data.locations.map(item=>opt(item.id,item.id+' · '+item.name)).join('');
-  const stages={Reported:['Assign technician','Technician or team name'],Assigned:['Mark on site','Arrival or inspection note'],
-    'On site':['Record test passed','Test results'],Tested:['Confirm restoration','Restoration verification']};
-  return intro('Staff workspace','Camera operations','Pause challans at a faulty camera or signal and track repair through testing.')+
-    `<div class="camera-grid">${data.locations.map(item=>`<article class="panel camera-unit"><img src="../assets/${esc(item.photo)}" alt=""><div><p class="small muted">${item.id}</p>
-    <h3>${esc(item.name)}</h3>${Portal.activeFault(data,item.id)?tag('Issuance paused','danger'):tag('Issuance available','good')}</div></article>`).join('')}</div>
+  const selected=Portal.location(data,state.caseId)||data.locations.find(item=>Portal.activeFault(data,item.id))||data.locations[0];
+  const cameras=data.locations.map(item=>opt(item.id,item.id+' · '+item.name,selected.id)).join('');
+  const locationStatus=item=>{
+    const fault=Portal.activeFault(data,item.id);
+    return !fault?'Operational':fault.stage==='Tested'?'Awaiting verification':'Paused';
+  };
+  return intro('Staff workspace','Camera health','Select a location to inspect its intake status, repair record and affected cases.')+
+    `<div class="health-layout"><nav class="panel location-register" aria-label="Camera locations"><h2>Locations</h2>
+      ${['Operational','Paused','Awaiting verification'].map(label=>`<div class="health-count"><span>${label}</span><strong>${data.locations.filter(item=>locationStatus(item)===label).length}</strong></div>`).join('')}
+      <div class="location-list">${data.locations.map(item=>`<a class="location-link" href="#cameras/${item.id}"${item.id===selected.id?' aria-current="location"':''}>
+      <span class="small">${item.id}</span><strong>${esc(item.name)}</strong>${tag(locationStatus(item),locationStatus(item)==='Operational'?'good':'warning')}</a>`).join('')}</div></nav>
+    ${cameraHealthDetail(data,selected,session)}</div>
     <div class="layout-two pair"><section class="panel inset"><h2>Report a camera or signal fault</h2><form data-form="fault">
     <label for="fault-camera">Camera location</label><select id="fault-camera" name="camera">${cameras}</select>
     <label for="fault-type">Fault category</label><select id="fault-type" name="type">${opts(['Camera offline','Signal malfunction','Clock mismatch','Unreadable camera feed'])}</select>
@@ -155,12 +271,5 @@ function cameraOps(data,session) {
     <label for="intake-camera">Camera location</label><select id="intake-camera" name="camera">${cameras}</select>
     ${field('intake-plate','Fictional vehicle number','plate','placeholder="SP 00 AB 1234" maxlength="24" required')}
     <label class="check"><input type="checkbox" name="withPhoto"> Attach this camera’s illustrative frame</label>
-    ${message}<button class="button outline">Queue camera capture</button></form></section></div>
-    <section class="maintenance"><h2>Maintenance tickets</h2>
-    ${[...data.faults].reverse().map(fault=>`<article class="panel inset"><div class="section-row">
-    <h3>${fault.id} · ${esc(Portal.location(data,fault.camera).name)}</h3>${tag(fault.stage,fault.stage==='Resolved'?'good':'warning')}</div>
-    <p><strong>${esc(fault.type)}</strong> · ${lines(fault.detail)}</p><p class="small muted">Fault began ${date(fault.start)}${fault.technician?' · Assigned to '+esc(fault.technician):''}</p>
-    ${stages[fault.stage]&&session.role==='supervisor'?`<form data-form="maintenance" data-id="${fault.id}" data-stage="${fault.stage}">
-    ${field('note-'+fault.id,stages[fault.stage][1],'detail','maxlength="250" required')}${message}<button class="button outline">${stages[fault.stage][0]}</button></form>`:''}
-    <details><summary>Ticket activity</summary>${history(fault.history)}</details></article>`).join('')}</section>`;
+    ${message}<button class="button outline">Queue camera capture</button></form></section></div>`;
 }

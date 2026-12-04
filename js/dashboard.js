@@ -8,16 +8,16 @@ const roadTips=[
 
 function accessView() {
   return `<div class="access-wrap">
-    <header class="access-top"><a class="brand" href="index.html"><img class="brand-icon" src="../assets/signalproof-logo.png" width="41" height="41" alt=""><span><strong>SignalProof</strong><small>Traffic Review Portal</small></span></a><span class="access-note">Fictional case records</span></header>
+    <header class="access-top"><a class="brand" href="index.html"><img class="brand-icon" src="../assets/signalproof-logo.png" width="41" height="41" alt=""><span><strong>SignalProof</strong><small>Traffic Review Portal</small></span></a></header>
     <div class="access-grid"><section class="access-cover">
-      <img src="../assets/camera-junction.jpg" alt="A traffic signal and camera overlooking an Indian city junction">
+      <img src="../assets/camera-junction.jpg" alt="A traffic signal and camera overlooking a city junction">
       <div><p class="kicker">Traffic review portal</p><h1>Your challan. Your next step.</h1><p>Check the camera evidence, pay an upheld challan, or track a dispute.</p></div>
     </section><section class="panel access-card"><p class="kicker">Portal access</p><h2>Sign in</h2><p>Choose the login that matches what you need to do.</p>
-      <a class="entry-choice" href="driver-login.html">${tile('user')}<span><strong>Public login</strong><small>See your dashboard, check a challan, or track a dispute.</small></span></a>
-      <a class="entry-choice" href="staff-login.html">${tile('staff',true)}<span><strong>Staff login</strong><small>Separate sign-ins for traffic officers and supervisors.</small></span></a>
+      <a class="entry-choice" href="driver-login.html" aria-labelledby="public-entry" aria-describedby="public-detail">${tile('user')}<span><strong id="public-entry">Public login</strong><small id="public-detail">See your dashboard, check a challan, or track a dispute.</small></span></a>
+      <a class="entry-choice" href="staff-login.html" aria-labelledby="staff-entry" aria-describedby="staff-detail">${tile('staff',true)}<span><strong id="staff-entry">Staff login</strong><small id="staff-detail">Separate sign-ins for traffic officers and supervisors.</small></span></a>
       <div class="access-hint"><strong>Can’t find your challan number?</strong><a href="driver-login.html#mobile">Use your registered mobile number</a></div>
     </section></div>
-    <footer class="access-foot"><span>SignalProof · Independent traffic review project</span><span>Drive with care. Arrive safely.</span></footer>
+    <footer class="access-foot"><span>SignalProof · Independent traffic review project</span><span>Fictional cases · Simulated payments</span></footer>
   </div>`;
 }
 
@@ -84,12 +84,66 @@ function activityChart(active,waiting,decided) {
     <a href="#track">Open dispute tracker</a></section>`;
 }
 
+/* The next step and the corresponding destination come from the same case
+   state as checkout. A case can need a response even when a payment exists. */
+function driverNextAction(row,data,now=Date.now()) {
+  const casePath='#case/'+encodeURIComponent(row.id);
+  const request=row.request;
+  if (!Portal.closed(row)&&request&&!request.responded) {
+    const expired=now>=request.deadline;
+    return {priority:0,due:request.deadline,glyph:'clock',title:expired?'Send a late response':'Respond to the officer',
+      detail:(expired?'Evidence was due ':'Respond by ')+date(request.deadline)+'.',
+      cta:expired?'Explain the delay':'Add requested evidence',href:casePath+'/reply'};
+  }
+  if (row.escalated) return {priority:2,glyph:'shield',title:'Waiting for supervisor review',
+    detail:'Your request for a second review is on record.',cta:'Track second review',href:casePath+'/track'};
+  const blocked=Portal.paymentBlock(row,data);
+  if (!blocked) return {priority:1,glyph:'wallet',title:'Ready to pay',
+    detail:rupees.format(Portal.amount(row))+' due following officer review.',cta:'Pay challan',href:'#pay/'+encodeURIComponent(row.id)};
+  const fault=data.faults.find(item=>item.id===row.faultId)||Portal.missedTime(row,data);
+  if (!Portal.closed(row)&&(row.status==='Held'||(fault&&row.clearedFault!==fault.id))) {
+    return {priority:2,glyph:'shield',title:'Challan on hold',detail:row.hold?.reason||
+      (fault?'The camera record needs verification.':'The reviewing officer has paused this case.'),
+      cta:'View case update',href:casePath+'/timeline'};
+  }
+  if (!Portal.closed(row)) return {priority:2,glyph:'clock',title:row.late?.review==='Pending'?'Late submission under review':'Waiting for officer review',
+    detail:request?.responded?'Your evidence reply was received.':row.dispute?'Your dispute is with the reviewer.':'You can inspect the capture while the officer reviews this notice.',
+    cta:row.dispute?'Track dispute':'View challan',href:casePath+(row.dispute?'/track':'')};
+  if (row.paymentReceipt) return {priority:3,glyph:'wallet',title:'Payment received',
+    detail:rupees.format(row.paymentReceipt.amount)+' recorded. Your receipt is available.',cta:'Open payment receipt',receipt:true};
+  return {priority:3,glyph:'doc',title:'View decision',detail:row.status==='Dismissed'?'Challan dismissed. Read the officer’s reason.':
+    row.paidAt?'Challan upheld and payment recorded.':'Read the outcome and the officer’s reason.',
+    cta:'Read decision',href:casePath+'/decision'};
+}
+
+function nextActionCards(data,records) {
+  const items=records.map(row=>({row,action:driverNextAction(row,data)})).sort((a,b)=>
+    a.action.priority-b.action.priority || (a.action.due||0)-(b.action.due||0) || b.row.incident-a.row.incident);
+  const card=({row,action})=>{
+    const inner=`<span class="next-card-top"><span class="next-card-icon">${icon(action.glyph)}</span><span class="next-case-id">${esc(row.id)}</span></span>
+      <strong class="next-card-title">${esc(action.title)}</strong><span class="next-card-detail">${esc(action.detail)}</span>
+      <span class="next-card-cta">${esc(action.cta)}<span class="visually-hidden"> for ${esc(row.id)}</span></span>`;
+    const attrs=`class="next-card next-level-${action.priority}" data-next-case="${esc(row.id)}"`;
+    return action.receipt?`<button ${attrs} type="button" data-action="payment-receipt" data-id="${esc(row.id)}">${inner}</button>`:
+      `<a ${attrs} href="${esc(action.href)}">${inner}</a>`;
+  };
+  const tasks=items.filter(item=>item.action.priority<2);
+  const updates=items.filter(item=>item.action.priority>=2);
+  return `<section class="panel driver-actions" aria-labelledby="next-actions-heading">
+    <div class="next-heading"><div><h2 id="next-actions-heading">Next actions</h2><p>Choose a case to pick up where you left off.</p></div>
+    ${tasks.length?`<span class="action-count">${tasks.length} to act on</span>`:''}</div>
+    ${tasks.length?`<div class="next-card-grid">${tasks.map(card).join('')}</div>`:''}
+    ${updates.length?`<details class="other-case-actions" ${tasks.length?'':'open'}><summary>Case updates <span>${updates.length}</span></summary>
+      <div class="next-card-grid">${updates.map(card).join('')}</div></details>`:''}
+    ${!items.length?'<p class="muted">No challans are linked to this sign-in.</p>':''}</section>`;
+}
+
 function publicDashboard(data,account,state) {
   const rows=Portal.driverRecords(data,account);
   const paid=rows.filter(row=>Portal.payment(row)==='Paid');
   const unpaid=rows.filter(row=>Portal.payment(row)==='Unpaid');
   const disputes=rows.filter(row=>row.dispute);
-  const waiting=disputes.filter(row=>!Portal.closed(row)&&Portal.hasLiveRequest(row)).length;
+  const waiting=disputes.filter(row=>!Portal.closed(row)&&row.request&&!row.request.responded).length;
   const decided=disputes.filter(row=>Portal.closed(row)&&!row.escalated).length;
   const shared=state.shared?`<p class="notice info">A challan reference was shared with you. <a href="#check/${esc(state.shared)}">Open challan lookup</a></p>`:'';
   return dashboardHeading()+shared+dashKpis([
@@ -97,7 +151,7 @@ function publicDashboard(data,account,state) {
     ['Paid',paid.length,rupees.format(paid.reduce((total,row)=>total+Portal.amount(row),0))+' recorded','shield','paid'],
     ['Unpaid',unpaid.length,rupees.format(unpaid.reduce((total,row)=>total+Portal.amount(row),0))+' recorded as unpaid','clock','unpaid'],
     ['Open disputes',disputes.length-decided,'Includes second reviews','track','all']
-  ])+`<div class="layout-two charts">${paymentChart(paid.length,unpaid.length,rows.length-paid.length-unpaid.length)}
+  ])+nextActionCards(data,rows)+`<div class="layout-two charts">${paymentChart(paid.length,unpaid.length,rows.length-paid.length-unpaid.length)}
     ${activityChart(disputes.length-waiting-decided,waiting,decided)}</div>
     <section id="dash-register" class="panel inset"><div class="section-row"><div><h2>My challans</h2>
     <p class="small muted">Review a notice or share its reference.</p></div>
@@ -126,7 +180,7 @@ function staffDashboard(data,account,state) {
       }).join('')}</div><a href="#queue">View review queue</a>
     </section>
     <section class="panel inset"><h2>Camera availability</h2><div class="dashboard-list">${data.locations.map(camera=>`
-      <div class="section-row"><strong>${esc(camera.name)}</strong>${Portal.activeFault(data,camera.id)?tag('Paused','warning'):tag('Available','good')}</div>`).join('')}</div>
+      <div class="section-row"><a href="#cameras/${camera.id}">${esc(camera.name)}</a>${Portal.activeFault(data,camera.id)?tag(Portal.activeFault(data,camera.id).stage==='Tested'?'Awaiting verification':'Paused','warning'):tag('Operational','good')}</div>`).join('')}</div>
       <a href="#cameras">Open camera operations</a></section></div>`+roadSafety(state.tip);
 }
 
@@ -165,15 +219,16 @@ function advancedTrack(data,account) {
       ${row.escalated?tag('Second review','warning'):status(row)}</button>`).join('')||'<p class="muted">There are no disputes linked to your account yet.</p>'}</div></section></div>`;
 }
 
-function trackerSummary(row) {
-  const submitted=Boolean(row.dispute);
+function trackerSummary(row,data) {
   const decided=Portal.closed(row);
-  const waiting=Portal.hasLiveRequest(row);
-  const next=row.escalated?'Supervisor is checking your second-review request.':waiting?'Your response is needed by '+date(row.request.deadline)+'.':decided?'Open the decision and check the reviewer’s reason.':'The officer will review the evidence. You can return here to check progress.';
-  const stages=[['Dispute received',submitted],['Under review',submitted],['Decision recorded',decided]];
+  const waiting=!decided&&row.request&&!row.request.responded;
+  const next=driverNextAction(row,data);
+  const stages=['Dispute received','Officer review','Decision recorded'];
+  if (row.escalated) stages.push('Supervisor review');
+  const currentStep=row.escalated?3:decided?2:1;
   return `<section class="panel inset tracker"><div class="section-row"><div><p class="kicker">${esc(row.dispute?.receipt)}</p><h2>Dispute progress</h2></div>${status(row)}</div>
-    <ol>${stages.map(([label,done],i)=>`<li class="${done?'complete':''}"${i===(decided?2:1)?' aria-current="step"':''}><span>${i+1}</span>${label}</li>`).join('')}</ol>
-    <p class="notice ${waiting?'warning':'info'}">${esc(next)}</p>
+    <ol>${stages.map((label,i)=>`<li class="${i<currentStep||i===2&&decided?'complete':''}"${i===currentStep?' aria-current="step"':''}><span>${i+1}</span>${label}</li>`).join('')}</ol>
+    <p class="notice ${waiting?'warning':'info'}"><strong>${esc(next.title)}</strong> · ${esc(next.detail)}</p>
     <div class="actions"><button class="button outline" type="button" data-action="receipt" data-id="${row.id}">Open receipt</button>
     ${waiting?'<button class="button primary" type="button" data-action="appeal-jump">Send requested evidence</button>':''}</div></section>`;
 }

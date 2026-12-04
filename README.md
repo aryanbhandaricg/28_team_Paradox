@@ -4,7 +4,7 @@ SignalProof is an independent traffic review portal for a hackathon. It connects
 
 ![Animated walkthrough of the dashboard, Card and UPI checkout, payment receipts, and officer evidence screening](docs/signalproof-walkthrough.gif)
 
-[MVP and judging walkthrough](MVP.md) · [Product requirements and edge cases](PRD.md)
+[MVP](MVP.md) · [Product requirements and edge cases](PRD.md)
 
 ## Quick start
 
@@ -12,7 +12,7 @@ SignalProof is an independent traffic review portal for a hackathon. It connects
 2. Choose **Public Login → Fill these details → Sign in**. Home shows linked challans, payment status, and dispute progress.
 3. Use the fictional accounts below to walk through the staff workspaces.
 
-The [private hosted portal](https://signalproof-review.soleoak4.chatgpt.site) serves an earlier version. The latest website is in the source and ZIP.
+[Open the local portal](HTML/index.html)
 
 ## Fictional records
 
@@ -20,23 +20,18 @@ The [private hosted portal](https://signalproof-review.soleoak4.chatgpt.site) se
 | --- | --- |
 | Public login | **SP-1042**, vehicle **SP 04 JL 7291**. Select **Fill these details** on the Public Login page. |
 | Registered-mobile fallback | Driver sign-in with **9000001042** and code **104206**. |
-| Card or UPI checkout | **SP-1045** and **SP-1047** are eligible for simulated payment with vehicle **SP 04 JL 7291**. |
+| Card or UPI checkout | On **Payments**, **Ready to pay** lists approved unpaid challans for **SP 04 JL 7291**. Five additional fictional challans, **SP-1050** through **SP-1054**, are linked to this vehicle even if **SP-1045** and **SP-1047** were already paid. |
 | Officer sign-in | **OFF-01** / **3142** reviews SP-1042. **OFF-02** and **OFF-03** use the same sample code. |
 | Supervisor sign-in | **SUP-01** / **7061**. |
 | Evidence timestamp warning | **SP-1058** already has an illustrative attachment whose recorded time differs from the camera capture. |
 | Camera pause and escalation | **CAM-02** at Metro Crossing is paused under **MT-001**. **SP-1067** is overdue, remains open, and has no usable capture. |
 | Late appeal | **SP-1073**, vehicle **SP 13 ZN 7152**, has a passed submission deadline and an old number on record. |
 
-## Judge walkthrough
+## Payment and review
 
-1. Open the portal and choose **Public login**. Use the fictional account shown on the sign-in page. This opens the Home dashboard.
-2. On Home, select **Paid** or **Unpaid** to filter the register. Open **Payments**, then choose **Pay challan** on SP-1045 or SP-1047. Select Card or UPI, check the amount and method in the summary, and confirm to generate a printable receipt.
-3. Open **Check Challan** and use the sample vehicle and challan numbers, or choose a linked result. Open SP-1042, inspect the traffic camera frame, and submit a short dispute.
-4. Use **Track Dispute** to reopen the case from its receipt. The tracker shows current status, next actions, and any evidence deadline. On **Help & Feedback**, submit positive or negative feedback and reopen the local submission history.
-5. In a second browser tab, open **Staff login** and use **OFF-01** to review SP-1042. Run **Check for AI or editing indicators** beside the evidence, then select **Request original file** and set a deadline. Return to the driver tab to answer it. SP-1058 is a ready-made timestamp mismatch example for an officer or supervisor to inspect.
-6. Sign in as **SUP-01**. Under **Deadline Watch**, show SP-1067 staying open after its deadline. Under **Camera Operations**, try to queue a capture at CAM-02, then walk maintenance ticket MT-001 through assignment, arrival, test, and restoration.
+For a decline, open **Simulation controls** before confirming. Choose **Declined payment**, then **Successful payment** to retry. Repeat confirmations reuse the saved receipt. The sample QR encodes plain text. All payment details are fictional.
 
-Checkout uses fictional Card and UPI details. To show a failed attempt, open **Simulation controls**, choose **Declined payment**, then switch to **Successful payment** and retry. A retry after a successful payment returns the existing receipt. **SP-1049-R1** is a ready-made resolved dispute.
+The driver dashboard prioritizes response deadlines and eligible payments. Each case has a chronological timeline. The staff audit adds the actor and reason behind changes. In Camera Operations, a tested camera shows **Awaiting verification** until the supervisor confirms restoration.
 
 ## Edge-case coverage
 
@@ -51,7 +46,7 @@ SignalProof addresses 20 edge cases across camera reliability, driver submission
 - `js/evidence.js` validates media, checks available photo and video metadata and fingerprints, and stores attachments in IndexedDB.
 - `js/dashboard.js` renders the login gateway, graph totals, filterable registers, public services, and website feedback.
 - `js/views.js` and `js/staff.js` render public and staff screens. `js/app.js` connects the screens to the workflow.
-- `assets/` contains all eight supplied photographs and the portal favicon. Case captions and identifiers are illustrative.
+- `assets/` contains all eight supplied photographs, the SignalProof mark and the offline simulation QR. Case captions and identifiers are illustrative.
 - `README.md`, `MVP.md`, and `PRD.md` sit at the top level, alongside the `docs/` folder that contains the walkthrough animation.
 
 ## Browser scope

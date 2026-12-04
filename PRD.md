@@ -32,6 +32,16 @@ SignalProof is an independent browser-based hackathon project built with plain H
 | SP-11 | Camera operations | Create or reuse one active maintenance ticket for the affected camera. Pause new intake and hold affected open cases. Restore intake after testing and supervisor confirmation. Verify historical captures in the fault window before approval. |
 | SP-12 | Help and website feedback | Explain lookup, missing proof, missed notices and browser storage. Accept positive or negative feedback with a topic and comment and let the submitter see recent local feedback. |
 | SP-13 | Simulated online payment | Eligible upheld challans offer only fictional Card or UPI payment. Show the challan, amount and method before confirmation. A decline leaves it unpaid. A successful attempt updates payment status and issues a printable receipt that repeat attempts reuse. Explain the block for unpaid challans awaiting review, on hold, or under active dispute, and for dismissed or previously paid challans. |
+| SP-14 | Driver next actions | Prioritize deadlines and eligible payments, link directly to reply, tracking, decision or receipt, and apply the checkout eligibility rules on Home. |
+| SP-15 | Case chronology | Show the capture, notice, dispute receipt, requests and replies, decisions and payment in time order. Include actor and reason in the staff audit for decisions and reassignments. |
+| SP-16 | Camera health | Selecting a camera shows its intake status, maintenance progress, affected cases and next repair step. Tested cameras await supervisor verification before resuming intake. |
+| SP-17 | Navigation and accessibility | Preserve role sign-in, mobile navigation and reduced motion. |
+
+## Payment and evidence interaction
+
+Checkout offers fixed read-only cardholder, card number, expiry and masked security-code fields. UPI offers a plain-text sample QR and a choice of fictional IDs. Show the method and rupee amount before confirmation and a pending state during processing. Only the receipt reference, challan, method, amount and time enter the payment record.
+
+Officers can select attachments and zoom either image. Each result names its file and explains the available metadata, timing or duplicate-file findings. The officer can request an original with a deadline and records the final decision.
 
 ## Workflow rules
 

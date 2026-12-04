@@ -17,17 +17,6 @@ A driver can locate a traffic challan, inspect camera evidence, file a dispute w
 | Supervisor desk | Track deadlines and second-review requests, mark officer availability, reassign work and reopen decisions with a reason. |
 | Camera operations | Raise one active ticket per affected camera, block new intake, hold affected open cases, track repairs and confirm restoration. |
 
-## Four-minute judging walkthrough
-
-| Time | Action | What it proves |
-| --- | --- | --- |
-| 0:00–0:45 | Sign in through **Public Login**, open **Payments**, and pay **SP-1045** with Card or UPI. | Users reach Home first and can obtain a receipt for a successful simulated payment. |
-| 0:45–1:45 | Open **SP-1042** for **SP 04 JL 7291**. Compare the camera frame and plate crop. File a wrong-plate dispute and open the receipt. | The driver can spot a problem, explain it and track the submission. |
-| 1:45–2:45 | In another tab in the same browser profile, sign in as **OFF-01 / 3142**. Open **SP-1042**, run the evidence check and request the original with a deadline. | The officer can explain what was flagged and give the driver a specific next action. |
-| 2:45–4:00 | Sign in as **SUP-01 / 7061**. Show **SP-1067** in Deadline Watch. Try to queue a capture at **CAM-02**, then advance **MT-001** through repair. | An overdue case stays open. Faulty camera intake stays blocked until repair and supervisor confirmation. |
-
-For a shorter walkthrough, show the SP-1042 dispute receipt and the CAM-02 intake block. **SP-1058** has a timestamp warning ready to inspect. **SP-1049-R1** is a resolved dispute.
-
 ## MVP acceptance checks
 
 - The site starts at the sign-in chooser and Public Login opens Home.
