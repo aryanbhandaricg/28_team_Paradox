@@ -4,6 +4,11 @@ const Portal = (() => {
   const key = 'signalproof.portal.v2';
   const staff = { 'OFF-01': 'A. Rao', 'OFF-02': 'M. Sen', 'OFF-03': 'S. Patel', 'SUP-01': 'R. Mehta' };
   const officers = Object.keys(staff).filter(id => id.startsWith('OFF'));
+  const paymentMethods = {
+    Card: 'Fictional card ending in 4242',
+    UPI: 'Fictional UPI handle signalproof@example'
+  };
+  const checkoutExamples = ['SP-1045', 'SP-1047'];
   const reasons = [
     'Wrong vehicle or plate', 'Two vehicles in the same frame', 'Plate is partly visible',
     'Emergency vehicle or yielding', 'Traffic signal or camera fault', 'Vehicle reported stolen',
@@ -47,7 +52,14 @@ const Portal = (() => {
         noticeIssue: 'Old number reported' },
       { id: 'SP-1082', plate: 'SP 09 KP 4182', readPlate: 'SP 09 KP 4182', camera: 'CAM-04', incident: now - day,
         due: now + day, confidence: 93, flags: [], status: 'Upheld',
-        decision: { action: 'Upheld', reason: 'The vehicle and red signal were confirmed in the capture.', actor: 'A. Rao', time: now - 2 * hour } }
+        decision: { action: 'Upheld', reason: 'The vehicle and red signal were confirmed in the capture.', actor: 'A. Rao', time: now - 2 * hour } },
+      ...checkoutExamples.map((id, index) => ({
+        id, plate: 'SP 04 JL 7291', readPlate: 'SP 04 JL 7291', mobile: '9000001042',
+        camera: 'CAM-04', incident: now - (3 + index) * day, due: now + day, confidence: 94,
+        amount: 500 + index * 250, flags: [], status: 'Upheld',
+        decision: { action: 'Upheld', reason: 'The reviewer confirmed the vehicle and the red signal in the capture.',
+          actor: staff[officers[index]], time: now - (index + 1) * hour }
+      }))
     ].map((record, i) => ({
       revision: 1, owner: ({'SP-1058':'OFF-03','SP-1067':'OFF-01','SP-1073':'OFF-02','SP-1082':'OFF-03'})[record.id] ||
         officers[i % officers.length], status: 'Awaiting review', appealUntil: now + 5 * day,
@@ -62,7 +74,7 @@ const Portal = (() => {
       if (record.faultId) log(record, 'Held under maintenance ticket MT-001', 'Supervisor', now - 2 * hour);
       if (record.decision) log(record, 'Challan upheld', record.decision.actor, record.decision.time);
     }
-    return { records, locations, unavailable: [], websiteFeedback: [], faults: [{
+    return { records, locations, unavailable: [], websiteFeedback: [], checkoutExamplesAdded: true, faults: [{
       id: 'MT-001', camera: 'CAM-02', type: 'Signal malfunction', detail: 'Signal state and camera time disagree.',
       start: now - 4 * hour, stage: 'Reported', history: [{ label: 'Fault reported', actor: 'Camera monitoring', time: now - 2 * hour }]
     }] };
@@ -74,11 +86,12 @@ const Portal = (() => {
       const raw = localStorage.getItem(key);
       if (raw) {
         const data = JSON.parse(raw);
-        if (Array.isArray(data.websiteFeedback)) return data;
-        data.websiteFeedback = [];
-        if (!data.records.some(row => row.id === 'SP-1049')) {
-          data.records.push(seed(Date.now()).records.find(row => row.id === 'SP-1049'));
-        }
+        if (Array.isArray(data.websiteFeedback) && data.checkoutExamplesAdded) return data;
+        data.websiteFeedback ??= [];
+        const additions = seed(Date.now()).records.filter(row =>
+          ['SP-1049', ...checkoutExamples].includes(row.id) && !data.records.some(existing => existing.id === row.id));
+        data.records.push(...additions);
+        data.checkoutExamplesAdded = true;
         save(data);
         return data;
       }
@@ -150,6 +163,40 @@ const Portal = (() => {
   const driverRecords = (data, account) => data.records.filter(row => canView(row, account));
   const payment = row => row.paidAt ? 'Paid' : row.status === 'Dismissed' ? 'Waived' : 'Unpaid';
   const amount = row => row.amount ?? 500;
+
+  function paymentBlock(row, data) {
+    if (row.publicNotice === false) return 'This capture has yet to be issued as a challan.';
+    if (row.paidAt) return 'This challan is already paid.';
+    if (row.status === 'Dismissed') return 'This challan was dismissed. No payment is due.';
+    const fault = data.faults.find(item => item.id === row.faultId) || missedTime(row, data);
+    if (row.status === 'Held' || (fault && row.clearedFault !== fault.id)) {
+      return 'Payment is unavailable while this challan is on hold.';
+    }
+    if (row.escalated || (row.dispute && !closed(row))) {
+      return 'Payment is unavailable while a dispute or second review is open.';
+    }
+    if (row.status !== 'Upheld' || row.decision?.action !== 'Upheld') return 'Payment opens after an officer upholds the challan.';
+    return '';
+  }
+
+  function payChallan(id, account, method, outcome) {
+    return change(data => {
+      const row = get(data, id);
+      if (!canView(row, account)) throw Error('Open a challan linked to your account.');
+      if (row.paymentReceipt) return row.paymentReceipt;
+      const blocked = paymentBlock(row, data);
+      if (blocked) throw Error(blocked);
+      if (!Object.hasOwn(paymentMethods, method)) throw Error('Choose Card or UPI.');
+      if (outcome === 'failure') throw Error('The simulated payment was declined. Nothing was charged. Choose a result and try again.');
+      if (outcome !== 'success') throw Error('Choose a simulated payment result.');
+      const time = Date.now();
+      row.paymentReceipt = { reference: row.id + '-P1', challan: row.id, method, amount: amount(row), time };
+      row.paidAt = time;
+      row.revision += 1;
+      log(row, 'Simulated payment recorded · ' + row.paymentReceipt.reference, 'Payment desk', time);
+      return row.paymentReceipt;
+    });
+  }
 
   function proofSubmit(id, input, files, mode, requestTime) {
     return patch(id, row => {
@@ -431,5 +478,6 @@ const Portal = (() => {
   return { key, read, get, lookup, track, closed, location, activeFault, duplicateCases, attention, priority, flags, staff, officers,
     reasons, proofSubmit, staffAction, escalate, notify, feedback, reportFault, progressFault, registerCapture, availability,
     minute, hour, day, hasLiveRequest, missedTime, indiaTime, session, signIn, signOut, signInWithChallan,
-    canView, driverRecords, payment, amount, saveWebsiteFeedback, canPersist: () => !volatile };
+    canView, driverRecords, payment, amount, paymentBlock, paymentMethods, payChallan, saveWebsiteFeedback,
+    canPersist: () => !volatile };
 })();

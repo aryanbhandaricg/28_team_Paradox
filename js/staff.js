@@ -65,6 +65,26 @@ function proofView(row) {
     ${files.length?'<p class="small muted">Timestamps are review clues. Check the original scene before deciding.</p>':row.dispute?'<p class="muted">Written explanation only.</p>':''}</section>`;
 }
 
+function evidenceAssistant(row,data,session) {
+  const canRequest=row.dispute&&!Portal.closed(row)&&(session.role==='supervisor'||
+    (session.id===row.owner&&!data.unavailable.includes(session.id)))&&!Portal.hasLiveRequest(row);
+  return `<section class="panel inset evidence-assistant"><div class="panel-heading">${tile('shield',true)}<div><h2>Officer evidence assistant</h2>
+    <p>Review locally available software tags, recorded times, and matching file fingerprints.</p></div></div>
+    <div class="actions"><button class="button primary" type="button" data-action="check-evidence" data-id="${row.id}" data-revision="${row.revision}">Check for AI or editing indicators</button>
+    ${canRequest?`<button class="button outline" type="button" data-action="request-original" data-id="${row.id}">Request original file</button>`:''}</div>
+    <p class="small muted">These checks provide leads for the officer. They cannot determine whether an attachment was AI-generated.</p>
+    <div id="evidence-result" role="status" aria-live="polite"></div></section>`;
+}
+
+function evidenceReport(report) {
+  const tone=report.status==='Indicators found'?'warning':report.status==='No indicators found'?'good':'neutral';
+  return `<div class="evidence-report"><div class="section-row"><h3>Screening result</h3>${tag(report.status,tone)}</div>
+    ${report.reports.length ? report.reports.map(file=>`<article><h4>${esc(file.name)}</h4><ul>
+      ${file.concerns.map(text=>`<li class="evidence-flag">${esc(text)}</li>`).join('')}
+      ${[...file.limits,...file.findings].map(text=>`<li>${esc(text)}</li>`).join('')}</ul></article>`).join('') :
+      '<p>No driver attachment is available to check.</p>'}</div>`;
+}
+
 function reviewForm(row,data,session,fault) {
   const supervisor=session.role==='supervisor';
   const action=(name,label,tone='outline')=>`<button class="button ${tone}" name="action" value="${name}" type="submit"${name==='approve'?' disabled':''}>${label}</button>`;
@@ -108,6 +128,7 @@ function staffCase(row,data,session) {
     ${row.identity?`<p class="notice info">${esc(row.identity)}</p>`:''}
     ${row.request?`<p class="notice info"><strong>Evidence request</strong> · ${lines(row.request.detail)} · ${row.request.responded?'Received '+date(row.request.responded):'Due '+date(row.request.deadline)}</p>`:''}
     <div class="layout-two pair">${cameraView(row,data)}${proofView(row)}</div>
+    ${evidenceAssistant(row,data,session)}
     <div class="layout-two pair"><section class="panel inset"><h2>Review and decision</h2>${decisionView(row)}
     ${row.previousDecision?`<p class="notice info">Previous decision · ${row.previousDecision.action} · ${lines(row.previousDecision.reason)} · ${esc(row.previousDecision.actor)} · ${date(row.previousDecision.time)}</p>`:''}
     ${row.hold&&!Portal.closed(row)?`<p class="notice warning">${lines(row.hold.reason)}</p>`:''}${reviewForm(row,data,session,fault)}</section>

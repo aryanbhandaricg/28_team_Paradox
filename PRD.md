@@ -26,11 +26,12 @@ SignalProof is an independent browser-based hackathon project built with plain H
 | SP-05 | Tracking and follow-up | Show progress, next action, review reason when decided, and any evidence deadline. A reviewer can request more evidence. The driver can send one response for that request. |
 | SP-06 | Deadline handling | Preserve a draft if submission fails. Use the saved submission time for the receipt. Allow a late-review request with an explanation. An overdue case remains open until reviewed. |
 | SP-07 | Priority review queue | Search by challan, vehicle, reviewer or location. Surface overdue cases, staffing and escalation issues, disputes, low-confidence captures and other near-deadline work. Export the visible results as CSV. |
-| SP-08 | Evidence comparison | Show camera and driver media together. Check supported file types, sizes and exact duplicates. Surface available capture or container times. Flag a difference greater than 10 minutes from the incident. |
+| SP-08 | Evidence comparison and officer assistant | Compare camera and driver media. Screen available software tags, exact file fingerprints, capture or container times, and missing metadata. Flag a recorded time more than 10 minutes from the incident. Show **Indicators found**, **No indicators found**, or **Inconclusive** with reasons. The officer decides and can request the original with a deadline. |
 | SP-09 | Decision safeguards | Require evidence acknowledgment and a decision reason. Require additional checks for flagged cases and identification of the target vehicle for multi-vehicle approval. Reject saves from stale review revisions. |
 | SP-10 | Supervisor oversight | Show second-review requests, deadlines and unavailable officers. Reassignment requires an available officer. Reopening requires a supervisor and a reason. Case activity records the actor, time and outcome. |
 | SP-11 | Camera operations | Create or reuse one active maintenance ticket for the affected camera. Pause new intake and hold affected open cases. Restore intake after testing and supervisor confirmation. Verify historical captures in the fault window before approval. |
 | SP-12 | Help and website feedback | Explain lookup, missing proof, missed notices and browser storage. Accept positive or negative feedback with a topic and comment and let the submitter see recent local feedback. |
+| SP-13 | Simulated online payment | Eligible upheld challans offer only fictional Card or UPI payment. Show the challan, amount and method before confirmation. A decline leaves it unpaid. A successful attempt updates payment status and issues a printable receipt that repeat attempts reuse. Explain the block for unpaid challans awaiting review, on hold, or under active dispute, and for dismissed or previously paid challans. |
 
 ## Workflow rules
 
@@ -38,7 +39,7 @@ SignalProof is an independent browser-based hackathon project built with plain H
 | --- | --- |
 | Case | Awaiting review, Disputed, Evidence requested, Late review requested and Held are open states. Upheld and Dismissed are decided states. A deadline changes priority and visibility. A human decision changes the outcome. |
 | Evidence request | A reviewer specifies what is needed and sets a future deadline. A driver replies to that request by the deadline or explains why a late response is needed. |
-| Payment | Paid, Unpaid and Waived are illustrative recorded statuses in rupees. A dismissed, previously unpaid challan is shown as waived. |
+| Payment | Paid, Unpaid and Waived are recorded statuses in rupees. A dismissed, previously unpaid challan is shown as waived. Successful checkout assigns one receipt and a recorded time. A previously recorded payment stays in the case history. |
 | Maintenance | Reported → Assigned → On site → Tested → Resolved. A camera resumes intake after a supervisor confirms restoration. Affected historical captures still require review. |
 
 ## Edge-case acceptance matrix

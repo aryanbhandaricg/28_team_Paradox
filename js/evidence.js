@@ -57,7 +57,7 @@ const Evidence = (() => {
           if (at == null || short(at + 2) !== 2) return '';
           const size = long(at + 4);
           const from = size <= 4 ? at + 8 : start + long(at + 8);
-          if (size > 40 || from < start || from + size > end) return '';
+          if (size > 128 || from < start || from + size > end) return '';
           let value = '';
           for (let i = 0; i < size && view.getUint8(from + i); i++) value += String.fromCharCode(view.getUint8(from + i));
           return value.trim();
@@ -68,9 +68,11 @@ const Evidence = (() => {
         const zone = text(sub[0x9011]);
         const validZone = /^[+-]\d\d:\d\d$/.test(zone);
         const iso = original.replace(/^(\d{4}):(\d{2}):(\d{2}) /, '$1-$2-$3T');
-        if (!iso.includes('T')) return {};
+        const software = text(root[0x0131]);
+        if (!iso.includes('T')) return { software };
         return { captured: Date.parse(iso + (validZone ? zone : '+05:30')),
-          source: (sub[0x9003] == null ? 'EXIF recorded time' : 'EXIF capture time') + (validZone ? '' : ' (IST assumed)') };
+          source: (sub[0x9003] == null ? 'EXIF recorded time' : 'EXIF capture time') + (validZone ? '' : ' (IST assumed)'),
+          software };
       }
       offset += length + 2;
     }
@@ -105,6 +107,103 @@ const Evidence = (() => {
     return {};
   }
 
+  function readText(view, start, end) {
+    return new TextDecoder().decode(new Uint8Array(view.buffer, view.byteOffset + start, end - start));
+  }
+
+  function xmpTools(text) {
+    const values = [];
+    const fields = /(?:xmp:CreatorTool|tiff:Software)\s*=\s*["']([^"'<>]+)["']|<(?:xmp:CreatorTool|tiff:Software)>([^<>]+)</gi;
+    for (const match of text.matchAll(fields)) values.push(match[1] || match[2]);
+    return values;
+  }
+
+  function imageTools(view, type) {
+    const tools = [];
+    if (type === 'image/jpeg') {
+      for (let at = 2; at + 4 <= view.byteLength;) {
+        const marker = view.getUint16(at);
+        const size = view.getUint16(at + 2);
+        const end = at + size + 2;
+        if (marker === 0xffda || (marker & 0xff00) !== 0xff00 || size < 2 || end > view.byteLength) break;
+        if (marker === 0xffe1) tools.push(...xmpTools(readText(view,at+4,end)));
+        at = end;
+      }
+    }
+    if (type === 'image/png') {
+      for (let at = 8; at + 12 <= view.byteLength;) {
+        const size = view.getUint32(at);
+        const end = at + 12 + size;
+        if (end > view.byteLength) break;
+        const kind = view.getUint32(at + 4);
+        if (size <= 65_536 && (kind === 0x74455874 || kind === 0x69545874)) {
+          const [keyword, ...parts] = readText(view,at+8,end-4).split('\0');
+          const uncompressed = kind === 0x74455874 || (parts[0] === '' && parts[1] === '');
+          const value = kind === 0x74455874 ? parts[0] : parts.slice(4).join('\0');
+          if (uncompressed && value) {
+            if (/^(software|creator tool|creation software)$/i.test(keyword)) tools.push(value);
+            if (keyword === 'XML:com.adobe.xmp') tools.push(...xmpTools(value));
+          }
+        }
+        at = end;
+      }
+    }
+    if (type === 'image/webp') {
+      for (let at = 12; at + 8 <= view.byteLength;) {
+        const size = view.getUint32(at+4,true);
+        const end = at + 8 + size;
+        if (end > view.byteLength) break;
+        if (view.getUint32(at) === 0x584d5020 && size <= 65_536) tools.push(...xmpTools(readText(view,at+8,end)));
+        at = end + (size % 2);
+      }
+    }
+    return tools;
+  }
+
+  function movieTools(view, start = 0, end = view.byteLength, depth = 0) {
+    const tools = [];
+    for (let at = start; at + 8 <= end;) {
+      let size = view.getUint32(at);
+      const type = view.getUint32(at + 4);
+      let header = 8;
+      if (size === 1 && at + 16 <= end) {
+        size = Number(view.getBigUint64(at + 8));
+        header = 16;
+      } else if (!size) size = end - at;
+      const body = at + header;
+      const limit = at + size;
+      if (size < header || limit > end) break;
+      if (depth < 5 && [0x6d6f6f76,0x75647461,0x6d657461,0x696c7374].includes(type)) {
+        tools.push(...movieTools(view,body+(type===0x6d657461?4:0),limit,depth+1));
+      }
+      if ([0xa9746f6f,0xa9737772,0xa9656e63].includes(type) && limit-body <= 4096 && limit-body >= 4) {
+        const iTunes = limit-body >= 16 && view.getUint32(body+4) === 0x64617461;
+        tools.push(readText(view,body+(iTunes?16:4),limit));
+      }
+      at = limit;
+    }
+    return tools;
+  }
+
+  function metadataFrom(bytes,type) {
+    const view = new DataView(bytes);
+    try {
+      const video = ['video/quicktime','video/mp4'].includes(type);
+      const recorded = video ? movieTime(view) : type === 'image/jpeg' ? exif(view) : {};
+      const tags = video ? movieTools(view) : imageTools(view,type);
+      const tools = [...new Set([recorded.software,...tags].filter(Boolean)
+        .map(text=>text.replace(/[\u0000-\u001f]/g,'').trim().slice(0,128)).filter(Boolean))].slice(0,8);
+      return { captured:recorded.captured, source:recorded.source, tools };
+    } catch {
+      return { tools:[] };
+    }
+  }
+
+  async function checksum(bytes) {
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+  }
+
   async function inspect(file, existing) {
     const extension = file.name.toLowerCase().split('.').pop();
     const type = types[extension];
@@ -124,14 +223,9 @@ const Evidence = (() => {
     };
     if (!checkType[type]) throw Error(file.name + ' does not match its file extension.');
     if (!window.crypto?.subtle) throw Error('Open the portal in Chrome or Edge to check and store attachments.');
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2,'0')).join('');
+    const hash = await checksum(bytes);
     if (existing.some(item => item.hash === hash)) throw Error(file.name + ' matches evidence already attached.');
-    let metadata = {};
-    try {
-      if (type === 'image/jpeg') metadata = exif(view);
-      if (['video/quicktime', 'video/mp4'].includes(type)) metadata = movieTime(view);
-    } catch { /* Unreadable metadata does not invalidate the attachment. */ }
+    const metadata = metadataFrom(bytes,type);
     const id = crypto.randomUUID();
     await storage('readwrite', store => store.put(new Blob([bytes], {type}), id));
     return { id, name: file.name, type, size: file.size, modified: file.lastModified, hash, ...metadata };
@@ -157,5 +251,62 @@ const Evidence = (() => {
     return gap > 10 * Portal.minute ? { title: 'Recorded time differs', style: 'warning' }
       : { title: 'Recorded time is close', style: 'good' };
   }
-  return { inspect, get, draft, save, clear, hint };
+
+  async function review(row, records) {
+    const otherHashes = new Map();
+    for (const other of records) {
+      if (other.id === row.id) continue;
+      for (const file of other.dispute?.files || []) {
+        if (file.hash) otherHashes.set(file.hash, other.id);
+      }
+    }
+    const reports = [];
+    const seen = new Set();
+    for (const file of row.dispute?.files || []) {
+      let match = file;
+      let originalAvailable = Boolean(file.url);
+      if (file.id) {
+        try {
+          const original = await get(file.id);
+          if (original) {
+            originalAvailable = true;
+            if (!Array.isArray(file.tools)) {
+              const bytes = await original.arrayBuffer();
+              const parsed = metadataFrom(bytes,file.type);
+              match = { ...file, captured:parsed.captured ?? file.captured,
+                source:parsed.source || file.source, tools:parsed.tools, hash:file.hash || await checksum(bytes) };
+            }
+          }
+        } catch { /* Missing source files leave a limited report based on saved metadata. */ }
+      }
+      const concerns = [], limits = [];
+      const findings = [];
+      if (!originalAvailable) limits.push('The original attachment could not be read from this browser.');
+      if (Number.isFinite(match.captured)) {
+        const difference = Math.abs(match.captured - row.incident);
+        if (difference > 10 * Portal.minute) concerns.push((match.source || 'Recorded time') +
+          ' differs from the incident by about ' + Math.round(difference/Portal.minute) + ' minutes. Check the device clock and original.');
+        else findings.push((match.source || 'Recorded time') + ' is within 10 minutes of the incident.');
+        if (!/^EXIF capture time$/.test(match.source || '')) limits.push('An exact capture time with a known time zone is unavailable.');
+      } else limits.push('Capture time is unavailable in the metadata.');
+      if ((match.tools || []).length) {
+        for (const tool of match.tools) {
+          if (/firefly|midjourney|stable diffusion|stability ai|comfyui|dall.{0,2}e|openai|gpt image/i.test(tool)) {
+            concerns.push('A software tag names a possible generative tool: ' + tool + '.');
+          } else if (/photoshop|lightroom|capcut|premiere|after effects|davinci|\bgimp\b|snapseed|canva|affinity/i.test(tool)) {
+            concerns.push('A software tag names a possible editing tool: ' + tool + '.');
+          } else findings.push('Reported software tag: ' + tool + '.');
+        }
+      } else findings.push('No readable software tag was found.');
+      if (match.hash && seen.has(match.hash)) concerns.push('Identical bytes match another attachment in this dispute.');
+      if (match.hash && otherHashes.has(match.hash)) concerns.push('Identical bytes were also submitted under ' + otherHashes.get(match.hash) + '.');
+      if (match.hash) seen.add(match.hash);
+      else limits.push('A file fingerprint is unavailable for comparison.');
+      reports.push({ name:file.name, concerns, limits, findings });
+    }
+    const status = reports.some(file => file.concerns.length) ? 'Indicators found'
+      : !reports.length || reports.some(file => file.limits.length) ? 'Inconclusive' : 'No indicators found';
+    return { status, reports };
+  }
+  return { inspect, get, draft, save, clear, hint, review };
 })();

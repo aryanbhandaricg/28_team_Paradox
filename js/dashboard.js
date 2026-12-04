@@ -11,7 +11,7 @@ function accessView() {
     <header class="access-top"><a class="brand" href="index.html"><img class="brand-icon" src="../assets/signalproof-logo.png" width="41" height="41" alt=""><span><strong>SignalProof</strong><small>Traffic Review Portal</small></span></a><span class="access-note">Fictional case records</span></header>
     <div class="access-grid"><section class="access-cover">
       <img src="../assets/camera-junction.jpg" alt="A traffic signal and camera overlooking an Indian city junction">
-      <div><p class="kicker">Traffic review portal</p><h1>One place for challans and disputes.</h1><p>Find your notice, check the evidence, and see what happens next.</p></div>
+      <div><p class="kicker">Traffic review portal</p><h1>Your challan. Your next step.</h1><p>Check the camera evidence, pay an upheld challan, or track a dispute.</p></div>
     </section><section class="panel access-card"><p class="kicker">Portal access</p><h2>Sign in</h2><p>Choose the login that matches what you need to do.</p>
       <a class="entry-choice" href="driver-login.html">${tile('user')}<span><strong>Public login</strong><small>See your dashboard, check a challan, or track a dispute.</small></span></a>
       <a class="entry-choice" href="staff-login.html">${tile('staff',true)}<span><strong>Staff login</strong><small>Separate sign-ins for traffic officers and supervisors.</small></span></a>
@@ -39,7 +39,8 @@ function dashboardHeading(staff=false) {
   return `<section class="dash-banner"><div><p class="kicker">${staff?'Staff workspace':'Public services'}</p>
     <h1>${staff?'Operations dashboard':'Your challan dashboard'}</h1>
     <p>${staff?'See the review queue, deadline pressure and camera availability before you start.':'See payment status, act on a dispute, or share a challan reference.'}</p>
-    <a class="button primary" href="#${staff?'queue':'check'}">${icon(staff?'staff':'search')}${staff?'Open review queue':'Check a challan'}</a></div>
+    <div class="actions"><a class="button primary" href="#${staff?'queue':'check'}">${icon(staff?'staff':'search')}${staff?'Open review queue':'Check a challan'}</a>
+    <a class="button outline" href="#${staff?'cameras':'payments'}">${staff?'Camera operations':'Open payments'}</a></div></div>
     <img src="../assets/${staff?'officer-field':'camera-junction'}.jpg" alt="${staff?'Traffic officers working at a roadside checkpoint':'Traffic camera at a city junction'}"></section>`;
 }
 
@@ -56,9 +57,9 @@ function paymentTag(row) {
 function dashboardRows(data,records,filter) {
   const rows=records.filter(row=>filter==='All'||Portal.payment(row)===filter).sort((a,b)=>b.incident-a.incident);
   return rows.length?rows.map(row=>`<tr><td><strong>${row.id}</strong><small>${esc(Portal.location(data,row.camera).name)}</small></td>
-    <td>${rupees.format(Portal.payment(row)==='Waived'?0:Portal.amount(row))}</td><td>${paymentTag(row)}</td><td>${status(row)}</td>
+    <td data-column="Amount">${rupees.format(Portal.payment(row)==='Waived'?0:Portal.amount(row))}</td><td data-column="Payment">${paymentTag(row)}</td><td data-column="Review status">${status(row)}</td>
     <td><div class="actions table-actions"><button class="text-button" type="button" data-action="my-case" data-id="${row.id}">View <span class="visually-hidden">${row.id}</span></button>
-    <button class="button outline" type="button" data-action="share" data-id="${row.id}">Share <span class="visually-hidden">${row.id}</span></button></div></td></tr>`).join(''):
+    <button class="button outline" type="button" data-action="share" data-id="${row.id}">Share <span class="visually-hidden">${row.id}</span></button>${paymentAction(row,data)}</div></td></tr>`).join(''):
     '<tr><td colspan="5" class="empty">No challans match this payment status.</td></tr>';
 }
 
@@ -94,7 +95,7 @@ function publicDashboard(data,account,state) {
   return dashboardHeading()+shared+dashKpis([
     ['Total challans',rows.length,'Linked to your vehicle','doc','all'],
     ['Paid',paid.length,rupees.format(paid.reduce((total,row)=>total+Portal.amount(row),0))+' recorded','shield','paid'],
-    ['Unpaid',unpaid.length,rupees.format(unpaid.reduce((total,row)=>total+Portal.amount(row),0))+' outstanding on record','clock','unpaid'],
+    ['Unpaid',unpaid.length,rupees.format(unpaid.reduce((total,row)=>total+Portal.amount(row),0))+' recorded as unpaid','clock','unpaid'],
     ['Open disputes',disputes.length-decided,'Includes second reviews','track','all']
   ])+`<div class="layout-two charts">${paymentChart(paid.length,unpaid.length,rows.length-paid.length-unpaid.length)}
     ${activityChart(disputes.length-waiting-decided,waiting,decided)}</div>

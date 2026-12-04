@@ -13,10 +13,10 @@ function menu(route,session) {
   document.body.classList.toggle('gate-mode',!session);
   const staffPage=restricted.includes(route);
   const items=[['home','home','Home']];
-  if(session?.role==='driver') items.push(['check','search','Check Challan'],['track','track','Track Dispute']);
+  if(session?.role==='driver') items.push(['check','search','Check Challan'],['payments','wallet','Payments'],['track','track','Track Dispute']);
   items.push(['help','help','Help & Feedback']);
   nav.innerHTML='<p class="nav-label">'+(isStaff(session)?'Workspace':'Public services')+'</p>'+
-    links(items,route==='case'?(state.tracked?'track':'check'):route)+
+    links(items,route==='case'?(state.tracked?'track':'check'):route==='pay'?'payments':route)+
     (isStaff(session)?'<p class="nav-label separate">Operations</p>'+links([
       ['queue','staff','Review Queue'],...(session.role==='supervisor'?[['supervisor','clock','Deadline Watch']]:[]),
       ['cameras','camera','Camera Operations']
@@ -36,7 +36,7 @@ function routeTo() {
   if(!account&&requested==='check'&&/^SP-\d{4,}$/.test(id)) {
     sessionStorage.setItem('sp.shared',id);
   }
-  const publicRoutes=['check','track','case','my-challans'];
+  const publicRoutes=['check','track','case','my-challans','payments','pay'];
   const route=!account?'access':isStaff(account)&&publicRoutes.includes(requested)?'home':requested;
   const changed=state.route!==route;
   if (changed) {
@@ -77,6 +77,12 @@ function render() {
   else if (route==='help') page=helpView()+websiteFeedback(data,session);
   else if (route==='check') page=lookupView(data,session,/^SP-\d{4,}$/.test(state.caseId)?state.caseId:'');
   else if (route==='track') page=advancedTrack(data,session);
+  else if (route==='payments') page=paymentRegister(data,session);
+  else if (route==='pay') {
+    const row=data.records.find(item=>item.id===state.caseId);
+    page=Portal.canView(row,session)?checkoutView(row,data):
+      intro('Challan payments','Challan unavailable','Open a challan linked to your account.')+'<a class="button outline" href="#payments">Back to payments</a>';
+  }
   else if (route==='case') {
     const row=data.records.find(item=>item.id===state.driver);
     page=Portal.canView(row,session)?driverCase(row,data,state.tracked):lookupView(data,session);
@@ -229,6 +235,16 @@ async function submit(event) {
       openCase(row,tracking);
       return;
     }
+    if(purpose==='payment') {
+      const button=form.querySelector('[type=submit]');
+      button.disabled=true;
+      try {
+        const receipt=await Portal.payChallan(id,account,fields.method,fields.outcome);
+        render();
+        paymentReceiptView(receipt);
+      } finally { button.disabled=false; }
+      return;
+    }
     if(purpose==='appeal') {
       const draft=draftFrom(form);
       persistDraft(form,draft);
@@ -348,6 +364,33 @@ async function click(button) {
   }
   const data=Portal.read(), row=Portal.get(data,id);
   if(!isStaff(current())&&!Portal.canView(row,current())) return;
+  if(action==='payment-receipt'&&Portal.canView(row,current())&&row.paymentReceipt) paymentReceiptView(row.paymentReceipt);
+  if(action==='check-evidence'&&isStaff(current())&&state.route==='review'&&state.caseId===id) {
+    const result=document.querySelector('#evidence-result');
+    const revision=Number(button.dataset.revision);
+    const stale='The case changed. Open the latest case before checking its evidence.';
+    if(row.revision!==revision) {
+      result.textContent=stale;
+      return;
+    }
+    result.textContent='Checking available metadata…';
+    button.disabled=true;
+    try {
+      const report=await Evidence.review(row,data.records);
+      if(result.isConnected) {
+        if(Portal.get(Portal.read(),id).revision!==revision) result.textContent=stale;
+        else result.innerHTML=evidenceReport(report);
+      }
+    } finally { button.disabled=false; }
+  }
+  if(action==='request-original'&&isStaff(current())&&state.route==='review'&&state.caseId===id) {
+    const form=content.querySelector('[data-form=review]');
+    const request=form?.querySelector('[value=request]');
+    if(!request) return;
+    if(!form.elements.reason.value.trim()) form.elements.reason.value='Please upload the original, unedited photo or clip from the device.';
+    request.closest('details').open=true;
+    form.elements.deadline.focus();
+  }
   if(action==='my-case'||action==='tracked-case') openCase(row,action==='tracked-case');
   if(action==='fill-challan') {
     const form=content.querySelector('[data-form=lookup]');
@@ -414,6 +457,10 @@ content.addEventListener('input',event=>{
 content.addEventListener('change',event=>{
   if(event.target.id==='staff-filter') { state.filter=event.target.value; refreshList(); }
   if(event.target.name==='evidence') attach(event.target.form,Array.from(event.target.files)).catch(error=>note(event.target.form,error.message));
+  if(event.target.form?.dataset.form==='payment') {
+    note(event.target.form,'');
+    if(event.target.name==='method') content.querySelector('[data-payment-method]').textContent=event.target.value;
+  }
 });
 window.addEventListener('offline',()=>note(content.querySelector('[data-form=appeal]'),'You’re offline. Reconnect when you’re ready to submit.'));
 window.addEventListener('online',()=>note(content.querySelector('[data-form=appeal]'),'Connection restored. You can submit when ready.'));

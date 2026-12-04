@@ -12,6 +12,8 @@ const deadlineTag = row => Portal.attention(row) ? tag(Portal.attention(row),Por
 const message = '<p class="message" data-message role="status"></p>';
 const icon = name => {
   const paths={home:'M3 10 12 3l9 7v11h-6v-6H9v6H3z',track:'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',help:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM9 9a3 3 0 1 1 4 3v2m0 3h.01',user:'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 21v-3a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v3',staff:'M3 8h18v12H3zm5 0V4h8v4M3 13h18',search:'M10 17a7 7 0 1 1 0-14 7 7 0 0 1 0 14Zm5-2 6 6',camera:'M3 6h14v12H3zm14 4 4-3v10l-4-3',doc:'M6 3h9l4 4v14H6ZM9 12h7m-7 4h7',shield:'M12 2 3 6v5c0 6 4 9 9 11 5-2 9-5 9-11V6zm-4 10 3 3 5-6',clock:'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm0-15v5l3 2'};
+  paths.wallet='M3 6h18v13H3zm0 5h18M7 15h4';
+  paths.upi='M12 2 5 13h6l-1 9 9-13h-6z';
   return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.doc}"></path></svg>`;
 };
 const tile = (name,soft=false) => `<span class="tile-icon ${soft?'soft':''}">${icon(name)}</span>`;
@@ -110,6 +112,7 @@ function driverCase(row,data,tracked) {
     (actionLabel ? `<button class="button primary" type="button" data-action="appeal-jump">${actionLabel}</button>` : '');
   return `<a class="back" href="#${tracked?'track':'check'}">Back to ${tracked?'dispute tracking':'challan lookup'}</a>
     ${caseHeader(row,data,'Challan details',action)}${tracked && row.dispute ? trackerSummary(row) : ''}<div class="layout-two case-layout"><div class="stack">${cameraView(row,data)}
+    ${casePayment(row,data)}
     <section class="panel inset"><h2>Notice information</h2><p class="muted">Last notification record · ${date(row.notified)}</p>
     ${row.mobile?`<p>Registered mobile ending in ${esc(row.mobile.slice(-4))}</p>`:''}
     ${row.noticeIssue?`<p class="notice warning">${esc(row.noticeIssue)}</p>`:`<button class="text-button" type="button" data-action="notice" data-id="${row.id}">I missed this notice</button>`}</section></div>
